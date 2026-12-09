@@ -1,4 +1,4 @@
-# Dừng toàn bộ dịch vụ ứng dụng (thêm -StopDocker để tắt luôn container Docker)
+# Dung toan bo dich vu ung dung (them -StopDocker de tat luon container Docker)
 param(
     [switch]$StopDocker
 )
@@ -8,7 +8,7 @@ $RepoDir = $PSScriptRoot
 $MwDir   = Join-Path $RepoDir "middleware"
 
 Write-Host ""
-Write-Host "=== GOMDON HUB — DUNG HE THONG ===" -ForegroundColor Yellow
+Write-Host "=== GOMDON HUB - DUNG HE THONG ===" -ForegroundColor Yellow
 
 $killed = New-Object System.Collections.Generic.HashSet[int]
 
@@ -20,11 +20,11 @@ function Stop-ProcessTreeById {
         [void]$killed.Add($TargetPid)
         Write-Host "  [STOP] $Label (PID $TargetPid)" -ForegroundColor Green
     } catch {
-        Write-Host "  [SKIP] Không thể dừng $Label (PID $TargetPid)" -ForegroundColor DarkGray
+        Write-Host "  [SKIP] Khong the dung $Label (PID $TargetPid)" -ForegroundColor DarkGray
     }
 }
 
-# 1. Dừng các dịch vụ đang mở cổng ứng dụng
+# 1. Dung cac dich vu dang mo cong ung dung
 $ports = @(
     @{ Port = 8000; Name = "FastAPI :8000" },
     @{ Port = 8001; Name = "VietShip Mock :8001" },
@@ -42,7 +42,7 @@ foreach ($p in $ports) {
     }
 }
 
-# 2. Dừng Worker và tiến trình dev còn sót
+# 2. Dung Worker va tien trinh dev con sot
 $extraProcs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
     ($_.CommandLine -like "*order_consumer*") -or
     ($_.CommandLine -like "*mock_vietship.py*") -or
@@ -57,15 +57,15 @@ foreach ($proc in $extraProcs) {
     }
 }
 
-# 3. Dừng ngrok tunnel
+# 3. Dung ngrok tunnel
 $ngrokProcs = Get-Process -Name ngrok -ErrorAction SilentlyContinue
 foreach ($np in $ngrokProcs) {
     Stop-ProcessTreeById -TargetPid $np.Id -Label "ngrok"
 }
 
-# 4. Tắt Docker container nếu có cờ -StopDocker
+# 4. Tat Docker container neu co co -StopDocker
 if ($StopDocker) {
-    Write-Host "Đang dừng hạ tầng Docker (docker compose down)..." -ForegroundColor White
+    Write-Host "Dang dung ha tang Docker (docker compose down)..." -ForegroundColor White
     Push-Location $MwDir
     try {
         docker compose down
@@ -73,7 +73,7 @@ if ($StopDocker) {
         Pop-Location
     }
 } else {
-    Write-Host "  [INFO] Giữ nguyên container Docker (Postgres/Redis/RabbitMQ). Dùng '.\stop-all.ps1 -StopDocker' nếu muốn tắt hẳn." -ForegroundColor DarkGray
+    Write-Host "  [INFO] Giu nguyen container Docker (Postgres/Redis/RabbitMQ). Dung '.\stop-all.ps1 -StopDocker' neu muon tat han." -ForegroundColor DarkGray
 }
 
 Write-Host "=== HOAN TAT ===" -ForegroundColor Cyan
