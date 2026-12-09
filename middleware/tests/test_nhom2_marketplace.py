@@ -1,5 +1,5 @@
 """
-Bộ Kiểm thử Tự động Kịch bản Phản biện (/grill-idea) cho Nhóm 2 (Shopee, TikTok & ShopTrack)
+Bộ Kiểm thử Tự động Kịch bản Phản biện (/grill-idea) cho Nhóm 2 (Shopee, TikTok & VietShip)
 ===========================================================================================
 Chạy trực tiếp bằng lệnh:
     python ptit-gomdon-middleware/middleware/tests/test_nhom2_marketplace.py
@@ -25,7 +25,7 @@ from app.services.silver_service import (
 )
 from app.workers.handlers.marketplace_handler import _extract_marketplace_fields
 from app.workers.order_consumer import process_order_message
-from mock_shoptrack import create_order, CreateOrderPayload, DB_ORDERS, SEEN_IDEMPOTENCY_KEYS
+from mock_vietship import create_order, CreateOrderPayload, DB_ORDERS, SEEN_IDEMPOTENCY_KEYS
 
 
 def run_all_tests():
@@ -150,7 +150,7 @@ def run_all_tests():
             raise AssertionError("Phải chặn UNMAPPED_SKU")
         except ValueError as e:
             assert "UNMAPPED_SKU" in str(e)
-        print("✅ [PASS] Kịch bản 5: Chặn mã SKU lạ chưa map (UNMAPPED_SKU) không cho lọt sang ShopTrack")
+        print("✅ [PASS] Kịch bản 5: Chặn mã SKU lạ chưa map (UNMAPPED_SKU) không cho lọt sang VietShip")
 
         # 6: Tự tính lại total_amount bất chấp client/sàn truyền sai total_amount = 1000 hoặc price = -50
         inserted_items.clear()
@@ -176,7 +176,7 @@ def run_all_tests():
             f"✅ [PASS] Kịch bản 6: Tự động quy đổi SKU, sửa giá <=0 về giá Catalog & tính chuẩn total_amount = {updated_totals[-1]:,.0f} VND"
         )
 
-    # 7. Kịch bản 7: ShopTrack Mock Idempotency & Multi-item
+    # 7. Kịch bản 7: VietShip Mock Idempotency & Multi-item
     DB_ORDERS.clear()
     SEEN_IDEMPOTENCY_KEYS.clear()
     payload_st = CreateOrderPayload(
@@ -198,7 +198,7 @@ def run_all_tests():
     assert r1["order_id"] == r2["order_id"] and r1["tracking_code"] == r2["tracking_code"]
     assert len(DB_ORDERS) == 1
     print(
-        f"✅ [PASS] Kịch bản 7: ShopTrack Idempotency chuẩn xác (Mã đơn: {r1['order_id']}, Vận đơn: {r1['tracking_code']})"
+        f"✅ [PASS] Kịch bản 7: VietShip Idempotency chuẩn xác (Mã đơn: {r1['order_id']}, Vận đơn: {r1['tracking_code']})"
     )
 
     # 8. Kịch bản 8: Kênh lạ chưa đăng ký ('lazada') phải bị NACK vào DLQ, tuyệt đối không ACK mất đơn

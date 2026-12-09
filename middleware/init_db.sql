@@ -55,8 +55,8 @@ CREATE TABLE IF NOT EXISTS orders (
     shipping_address TEXT NOT NULL,
     shipping_city VARCHAR(100) NOT NULL,
     total_amount NUMERIC(12, 2) NOT NULL,
-    status VARCHAR(30) DEFAULT 'draft',             -- draft, processing, pushed_to_shoptrack, failed
-    shoptrack_order_id VARCHAR(50),                 -- Mã xuất kho ST_... từ ShopTrack
+    status VARCHAR(30) DEFAULT 'draft',             -- draft, processing, pushed_to_vietship, failed, cancelled
+    vietship_order_id VARCHAR(50),                  -- Mã xuất kho VS_... từ VietShip
     tracking_code VARCHAR(50),                      -- Mã vận đơn bưu cục VNPOST_...
     raw_order_id BIGINT REFERENCES raw_orders(id),  -- Liên kết ngược vết về Tầng Bronze
     note TEXT,
@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS messages (
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS external_message_id VARCHAR(100);
 
 -- 5. CẤU HÌNH HỆ THỐNG & NHẬT KÝ ĐỒNG BỘ (AUDIT LOGS)
--- Ánh xạ mã sản phẩm đa sàn (Shopee/TikTok SKU -> Chuẩn ShopTrack)
+-- Ánh xạ mã sản phẩm đa sàn (Shopee/TikTok SKU -> Chuẩn VietShip)
 CREATE TABLE IF NOT EXISTS sku_mappings (
     id SERIAL PRIMARY KEY,
     source_channel VARCHAR(50) NOT NULL,
@@ -124,14 +124,69 @@ CREATE TABLE IF NOT EXISTS channel_configs (
     is_active BOOLEAN DEFAULT TRUE
 );
 
--- Ghi log lịch sử đẩy đơn sang ShopTrack phục vụ đối soát & retry
+-- Ghi log lịch sử đẩy đơn sang VietShip phục vụ đối soát & retry
 CREATE TABLE IF NOT EXISTS sync_audit_logs (
     id SERIAL PRIMARY KEY,
     order_id INT REFERENCES orders(id),
-    action VARCHAR(50) NOT NULL,                    -- push_to_shoptrack, webhook_inbound...
+    action VARCHAR(50) NOT NULL,                    -- push_to_vietship, webhook_inbound...
     request_payload JSONB,
     response_payload JSONB,
     http_status INT,
     status VARCHAR(30) NOT NULL,                    -- success, failed, retried
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+-- ====================================================================
+-- 6. TẦNG GOLD: CÁC SQL VIEWS THỐNG KÊ TỔNG HỢP (KHÔNG THÊM BẢNG MỚI)
+-- Hoàn thiện mô hình Medallion 3 tầng (Bronze -> Silver -> Gold Views)
+-- ====================================================================
+
+-- View 1: Tổng hợp đơn hàng & doanh thu theo từng kênh bán
+CREATE OR REPLACE VIEW v_orders_by_channel AS
+SELECT
+    source_channel,
+    COUNT(*)::INT AS total_orders,
+    COUNT(*) FILTER (WHERE status = 'draft')::INT AS draft_orders,
+    COUNT(*) FILTER (WHERE status = 'processing')::INT AS processing_orders,
+    COUNT(*) FILTER (WHERE status = 'pushed_to_vietship')::INT AS pushed_orders,
+    COUNT(*) FILTER (WHERE status = 'cancelled')::INT AS cancelled_orders,
+    COALESCE(SUM(total_amount) FILTER (WHERE status != 'cancelled'), 0)::NUMERIC(14, 2) AS gross_revenue
+FROM orders
+GROUP BY source_channel
+ORDER BY total_orders DESC;
+
+-- View 2: Tỷ lệ chuyển đổi từ Hội thoại Chat (Facebook / Zalo) thành Đơn hàng
+CREATE OR REPLACE VIEW v_chat_conversion_rate AS
+SELECT
+    c.channel,
+    COUNT(DISTINCT c.id)::INT AS total_conversations,
+    COUNT(DISTINCT CASE WHEN o.id IS NOT NULL THEN c.id END)::INT AS converted_conversations,
+    COUNT(DISTINCT o.id)::INT AS total_orders_from_chat,
+    ROUND(
+        100.0 * COUNT(DISTINCT CASE WHEN o.id IS NOT NULL THEN c.id END)
+        / NULLIF(COUNT(DISTINCT c.id), 0),
+        2
+    ) AS conversion_rate_pct
+FROM conversations c
+LEFT JOIN orders o
+    ON o.customer_id = c.customer_id
+   AND o.source_channel = c.channel
+   AND o.status != 'cancelled'
+GROUP BY c.channel
+ORDER BY c.channel;
+
+-- View 3: Thống kê độ tin cậy đồng bộ đối tác VietShip (từ sync_audit_logs)
+CREATE OR REPLACE VIEW v_sync_audit_summary AS
+SELECT
+    action,
+    COUNT(*)::INT AS total_attempts,
+    COUNT(*) FILTER (WHERE status = 'success')::INT AS success_count,
+    COUNT(*) FILTER (WHERE status != 'success')::INT AS failed_count,
+    ROUND(
+        100.0 * COUNT(*) FILTER (WHERE status = 'success')
+        / NULLIF(COUNT(*), 0),
+        2
+    ) AS success_rate_pct,
+    MAX(created_at) AS last_sync_at
+FROM sync_audit_logs
+GROUP BY action;

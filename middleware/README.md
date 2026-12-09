@@ -11,7 +11,7 @@
 | 📖 **Backend Gateway Swagger Docs** | [http://localhost:8000/docs](http://localhost:8000/docs) | *Không cần đăng nhập* | Xem danh sách API, test gửi request tiếp nhận đơn |
 | 🗄️ **Query CSDL Trực quan (pgweb)** | [http://localhost:8081](http://localhost:8081) | Host: `postgres` hoặc `localhost`<br/>Port: `5432` / User: `postgres`<br/>Pass: `StrongPassword@2026`<br/>DB: `gomdon_lakehouse` | Xem & chạy SQL query trực tiếp các bảng `raw_orders`, `customers`, `orders` ngay trên trình duyệt |
 | 🐰 **RabbitMQ Management UI** | [http://localhost:15672](http://localhost:15672) | User: `admin`<br/>Pass: `RabbitAdmin@2026` | Xem đồ thị message, theo dõi hàng đợi `orders.inbound.queue` |
-| 🏬 **Mock ShopTrack Partner API** | [http://localhost:8001](http://localhost:8001) | Docs: [http://localhost:8001/docs](http://localhost:8001/docs)<br/>Danh sách đơn: [http://localhost:8001/api/v1/orders](http://localhost:8001/api/v1/orders) | Giả lập hệ thống kho đối tác ShopTrack tiếp nhận đơn |
+| 🏬 **Mock VietShip Partner API** | [http://localhost:8001](http://localhost:8001) | Docs: [http://localhost:8001/docs](http://localhost:8001/docs)<br/>Danh sách đơn: [http://localhost:8001/api/v1/orders](http://localhost:8001/api/v1/orders) | Giả lập hệ thống kho đối tác VietShip tiếp nhận đơn |
 | 🐘 **PostgreSQL Engine (Nội bộ)** | `localhost:5432` | User: `postgres` / DB: `gomdon_lakehouse` | Cổng kết nối CSDL dành cho code Python |
 | ⚡ **Redis Engine (Nội bộ)** | `localhost:6379` | Pass: `RedisPass@2026` | Cổng bộ nhớ đệm chống click đúp (SETNX 30s) |
 | 📬 **RabbitMQ AMQP (Nội bộ)** | `localhost:5672` | User: `admin` / Pass: `RabbitAdmin@2026` | Cổng giao thức AMQP cho code Python đẩy & hút tin |
@@ -84,11 +84,11 @@ python -m app.workers.order_consumer
 
 ---
 
-### 📌 TAB 5: BẬT SERVER GIẢ LẬP SHOPTRACK (Cổng 8001 - Khi cần test đẩy đơn đối tác)
+### 📌 TAB 5: BẬT SERVER GIẢ LẬP VietShip (Cổng 8001 - Khi cần test đẩy đơn đối tác)
 ```powershell
 cd "d:\a00_ĐỒ ÁN TỐT NGHIỆP\middleware"
 .\.venv\Scripts\Activate.ps1
-python mock_shoptrack.py
+python mock_vietship.py
 ```
 *(Bấm `Ctrl + C` để tắt khi không dùng).*
 

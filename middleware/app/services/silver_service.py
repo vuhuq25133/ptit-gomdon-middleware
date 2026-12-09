@@ -166,14 +166,65 @@ def link_customer_identity(customer_id: int, channel: str, identity_value: str) 
         )
 
 def get_customer_id_by_identity(channel: str, identity_value: str) -> Optional[int]:
-    """Tra cứu customer_id từ định danh kênh (ví dụ: tìm customer_id từ Facebook PSID)"""
+    """
+    Tra cứu customer_id đang gắn với khung hội thoại (channel, identity_value).
+    Ưu tiên `conversations.customer_id` (khớp 100% với Cột 3 trên Web Hub) trước `customer_identities`
+    để tự động tự lành nếu trước đó dữ liệu từng bị lệch giữa 2 bảng khi khách đổi SĐT.
+    """
     with get_db() as cur:
         cur.execute(
-            "SELECT customer_id FROM customer_identities WHERE channel = %s AND identity_value = %s;",
-            (channel, identity_value)
+            """
+            SELECT COALESCE(
+                (
+                    SELECT customer_id
+                    FROM conversations
+                    WHERE channel = %s AND channel_conversation_id = %s AND customer_id IS NOT NULL
+                    ORDER BY id ASC
+                    LIMIT 1
+                ),
+                (
+                    SELECT customer_id
+                    FROM customer_identities
+                    WHERE channel = %s AND identity_value = %s
+                    LIMIT 1
+                )
+            ) AS customer_id;
+            """,
+            (channel, identity_value, channel, identity_value)
         )
         row = cur.fetchone()
         return row["customer_id"] if row else None
+
+
+def get_customer_by_id(customer_id: int) -> Optional[Dict[str, Any]]:
+    """Tra cứu hồ sơ khách hàng theo customer_id (dùng khi khách quen đặt đơn mới không lặp lại SĐT - Task A.1)"""
+    with get_db() as cur:
+        cur.execute(
+            "SELECT id, phone, full_name, shipping_address, shipping_city FROM customers WHERE id = %s;",
+            (customer_id,)
+        )
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+
+def get_last_closed_order_time(customer_id: int, channel: str) -> Optional[datetime]:
+    """
+    Lấy thời điểm chốt/đóng đơn gần nhất (status != 'draft') của khách trên kênh tương ứng
+    để chặn rò rỉ ngữ cảnh từ đơn đã chốt sang đơn nháp mới (Task A.2).
+    """
+    with get_db() as cur:
+        cur.execute(
+            """
+            SELECT COALESCE(updated_at, created_at) AS closed_at
+            FROM orders
+            WHERE customer_id = %s AND source_channel = %s AND status != 'draft'
+            ORDER BY COALESCE(updated_at, created_at) DESC
+            LIMIT 1;
+            """,
+            (customer_id, channel)
+        )
+        row = cur.fetchone()
+        return row["closed_at"] if row else None
 
 def get_or_create_conversation(
     channel: str, 
@@ -257,25 +308,83 @@ def save_chat_message(
         return existing["id"] if existing else 0
 
 
-def get_recent_customer_messages(conversation_id: int, limit: int = 6) -> list:
+def get_recent_customer_messages(
+    conversation_id: int,
+    limit: int = 6,
+    since: Optional[datetime] = None
+) -> list:
     """
     Lấy danh sách các tin nhắn gần nhất của khách hàng trong cùng hội thoại
     để tổng hợp ngữ cảnh nhiều tin nhắn (Multi-turn context).
+    Nếu truyền `since` (thời điểm chốt đơn gần nhất - Task A.2), chỉ đọc các tin nhắn phát sinh SAU mốc đó.
     """
     with get_db() as cur:
-        cur.execute(
-            """
-            SELECT content
-            FROM messages
-            WHERE conversation_id = %s AND sender_type = 'customer' AND content IS NOT NULL
-            ORDER BY created_at DESC, id DESC
-            LIMIT %s;
-            """,
-            (conversation_id, limit)
-        )
+        if since is not None:
+            cur.execute(
+                """
+                SELECT content
+                FROM messages
+                WHERE conversation_id = %s
+                  AND sender_type = 'customer'
+                  AND content IS NOT NULL
+                  AND created_at > %s
+                ORDER BY created_at DESC, id DESC
+                LIMIT %s;
+                """,
+                (conversation_id, since, limit)
+            )
+        else:
+            cur.execute(
+                """
+                SELECT content
+                FROM messages
+                WHERE conversation_id = %s AND sender_type = 'customer' AND content IS NOT NULL
+                ORDER BY created_at DESC, id DESC
+                LIMIT %s;
+                """,
+                (conversation_id, limit)
+            )
         rows = cur.fetchall()
         # Đảo ngược để theo thứ tự thời gian từ cũ -> mới
         return [r["content"] for r in reversed(rows)]
+
+def _prepare_order_item(item: dict, source_channel: str, source_order_id: str, status: str, cur) -> tuple:
+    """Chuẩn hóa mã SKU, tên sản phẩm, số lượng và đơn giá trước khi ghi vào bảng order_items"""
+    raw_sku = (item.get("sku") or item.get("model_sku") or item.get("seller_sku") or "").strip()
+    if not raw_sku and status == "processing":
+        raise ValueError(f"MISSING_SKU: Dòng sản phẩm trong đơn {source_order_id} bị thiếu mã SKU")
+
+    std_sku = resolve_standard_sku(source_channel, raw_sku or "AW-HOOD-WWLH-L", cur=cur)
+    catalog_meta = get_product_by_sku(std_sku)
+
+    # Đối với đơn tự động đẩy kho ('processing' từ Landing Page / Shopee / TikTok), bắt buộc SKU phải hợp lệ trong Catalog chuẩn
+    if status == "processing" and not catalog_meta:
+        raise ValueError(
+            f"UNMAPPED_SKU: Mã SKU '{raw_sku}' (quy đổi: '{std_sku}') từ kênh '{source_channel}' "
+            f"chưa có trong Danh mục chuẩn / bảng sku_mappings"
+        )
+
+    raw_name = item.get("product_name") or item.get("name") or item.get("item_name")
+    if catalog_meta and (not raw_name or "Gợi ý mặc định" not in raw_name):
+        final_name = catalog_meta["name"]
+    else:
+        final_name = raw_name or f"Sản phẩm {std_sku}"
+
+    raw_qty = item.get("quantity")
+    if raw_qty is None:
+        raw_qty = item.get("model_quantity_purchased", 1)
+    qty = int(raw_qty)
+    if qty <= 0:
+        raise ValueError(f"INVALID_QUANTITY: Số lượng sản phẩm '{std_sku}' phải lớn hơn 0 (nhận: {qty})")
+
+    raw_price = float(item.get("price") or item.get("unit_price") or 0.0)
+    if catalog_meta and (raw_price <= 0 or source_channel == "landing_page"):
+        final_price = float(catalog_meta["price"])
+    else:
+        final_price = raw_price if raw_price > 0 else (float(catalog_meta["price"]) if catalog_meta else 0.0)
+
+    return std_sku, final_name, qty, final_price
+
 
 def create_silver_order(
     raw_order_id: int,
@@ -298,11 +407,9 @@ def create_silver_order(
       - 'processing': Tự động chốt đối với đơn Landing Page / Sàn TMĐT.
       - 'draft': Đơn nháp chờ nhân viên duyệt đối với Social Chat (Facebook / Zalo).
     """
-    # Chặn đơn chốt tự động ('processing') nhưng không có sản phẩm nào
     if status == "processing" and (not items or len(items) == 0):
         raise ValueError(f"EMPTY_ORDER_ITEMS: Đơn hàng {source_channel}:{source_order_id} không có sản phẩm nào")
 
-    # Sinh mã đơn chuẩn nội bộ: ORD_YYYYMMDD_XXXXXX
     today_str = datetime.now().strftime("%Y%m%d")
     order_code = f"ORD_{today_str}_{uuid.uuid4().hex[:6].upper()}"
 
@@ -314,11 +421,7 @@ def create_silver_order(
                 order_code, source_channel, source_order_id, customer_id,
                 shipping_name, shipping_phone, shipping_address, shipping_city,
                 total_amount, status, raw_order_id, note
-            ) VALUES (
-                %s, %s, %s, %s,
-                %s, %s, %s, %s,
-                %s, %s, %s, %s
-            )
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (source_channel, source_order_id) DO NOTHING
             RETURNING id, order_code;
             """,
@@ -330,7 +433,6 @@ def create_silver_order(
         )
         order_row = cur.fetchone()
         if not order_row:
-            # Đơn hàng đã tồn tại do retry -> Trả về order_code cũ mà không tạo trùng order_items
             cur.execute(
                 "SELECT order_code FROM orders WHERE source_channel = %s AND source_order_id = %s;",
                 (source_channel, source_order_id)
@@ -342,66 +444,29 @@ def create_silver_order(
 
         # 2. Tạo các dòng chi tiết sản phẩm (order_items) sau khi quy đổi SKU chuẩn qua sku_mappings (Market-1)
         for item in items:
-            raw_sku = (item.get("sku") or item.get("model_sku") or item.get("seller_sku") or "").strip()
-            if not raw_sku and status == "processing":
-                raise ValueError(f"MISSING_SKU: Dòng sản phẩm trong đơn {source_order_id} bị thiếu mã SKU")
-
-            std_sku = resolve_standard_sku(source_channel, raw_sku or "AW-HOOD-WWLH-L", cur=cur)
-            catalog_meta = get_product_by_sku(std_sku)
-
-            # Đối với đơn tự động đẩy kho ('processing' từ Landing Page / Shopee / TikTok), bắt buộc SKU phải hợp lệ trong Catalog chuẩn
-            if status == "processing" and not catalog_meta:
-                raise ValueError(
-                    f"UNMAPPED_SKU: Mã SKU '{raw_sku}' (quy đổi: '{std_sku}') từ kênh '{source_channel}' "
-                    f"chưa có trong Danh mục chuẩn / bảng sku_mappings"
-                )
-
-            raw_name = item.get("product_name") or item.get("name") or item.get("item_name")
-            if catalog_meta and (not raw_name or "Gợi ý mặc định" not in raw_name):
-                final_name = catalog_meta["name"]
-            else:
-                final_name = raw_name or f"Sản phẩm {std_sku}"
-
-            raw_qty = (
-                item["quantity"]
-                if "quantity" in item and item["quantity"] is not None
-                else (
-                    item["model_quantity_purchased"]
-                    if "model_quantity_purchased" in item and item["model_quantity_purchased"] is not None
-                    else 1
-                )
+            std_sku, final_name, qty, final_price = _prepare_order_item(
+                item, source_channel, source_order_id, status, cur
             )
-            qty = int(raw_qty)
-            if qty <= 0:
-                raise ValueError(f"INVALID_QUANTITY: Số lượng sản phẩm '{std_sku}' phải lớn hơn 0 (nhận: {qty})")
-
-            raw_price = float(item.get("price") or item.get("unit_price") or 0.0)
-            if catalog_meta and (raw_price <= 0 or source_channel == "landing_page"):
-                final_price = float(catalog_meta["price"])
-            else:
-                final_price = raw_price if raw_price > 0 else (float(catalog_meta["price"]) if catalog_meta else 0.0)
-
             cur.execute(
-                """
-                INSERT INTO order_items (order_id, sku, product_name, quantity, price)
-                VALUES (%s, %s, %s, %s, %s);
-                """,
+                "INSERT INTO order_items (order_id, sku, product_name, quantity, price) VALUES (%s, %s, %s, %s, %s);",
                 (order_id, std_sku, final_name, qty, final_price)
             )
 
         # 3. Luôn tính lại orders.total_amount trực tiếp từ SUM(quantity * price) của order_items (Market-2 / P0-4)
-        cur.execute(
-            "SELECT COALESCE(SUM(quantity * price), 0) AS real_total FROM order_items WHERE order_id = %s;",
-            (order_id,)
-        )
-        sum_row = cur.fetchone()
-        computed_total = float(sum_row["real_total"]) if sum_row else float(total_amount or 0.0)
-        cur.execute(
-            "UPDATE orders SET total_amount = %s WHERE id = %s;",
-            (computed_total, order_id)
-        )
+        computed_total = _recalculate_order_total(cur, order_id, fallback_total=float(total_amount or 0.0))
+        cur.execute("UPDATE orders SET total_amount = %s WHERE id = %s;", (computed_total, order_id))
 
     return order_code
+
+
+def _recalculate_order_total(cur, order_id: int, fallback_total: float = 0.0) -> float:
+    """Tính lại tổng tiền đơn hàng trực tiếp từ bảng order_items trong cùng transaction"""
+    cur.execute(
+        "SELECT COALESCE(SUM(quantity * price), 0) AS real_total FROM order_items WHERE order_id = %s;",
+        (order_id,)
+    )
+    sum_row = cur.fetchone()
+    return float(sum_row["real_total"]) if sum_row else fallback_total
 
 
 def get_existing_draft_order(customer_id: int, channel: str = "facebook") -> Optional[Dict[str, Any]]:
@@ -442,7 +507,7 @@ def update_silver_draft_order(
     with get_db() as cur:
         cur.execute(
             """
-            SELECT order_code, shipping_name, shipping_phone, shipping_address, shipping_city, total_amount
+            SELECT order_code, source_channel, shipping_name, shipping_phone, shipping_address, shipping_city, total_amount
             FROM orders WHERE id = %s;
             """,
             (order_id,)
@@ -453,7 +518,7 @@ def update_silver_draft_order(
 
         # Lọc giá trị mới hợp lệ
         new_name = cur_order["shipping_name"]
-        if shipping_name and "Khách Facebook" not in shipping_name:
+        if shipping_name and "Khách Facebook" not in shipping_name and "Khách Zalo" not in shipping_name:
             new_name = shipping_name
 
         new_phone = shipping_phone or cur_order["shipping_phone"]
@@ -471,28 +536,18 @@ def update_silver_draft_order(
             is_default = any("Gợi ý mặc định" in it.get("name", "") for it in items)
             if not is_default:
                 cur.execute("DELETE FROM order_items WHERE order_id = %s;", (order_id,))
+                order_channel = cur_order.get("source_channel") or "facebook"
                 for item in items:
+                    std_sku, final_name, qty, final_price = _prepare_order_item(
+                        item, order_channel, f"DRAFT_{order_id}", "draft", cur
+                    )
                     cur.execute(
-                        """
-                        INSERT INTO order_items (order_id, sku, product_name, quantity, price)
-                        VALUES (%s, %s, %s, %s, %s);
-                        """,
-                        (
-                            order_id,
-                            item.get("sku"),
-                            item.get("product_name", item.get("name", f"Sản phẩm {item.get('sku')}")),
-                            item.get("quantity", 1),
-                            item.get("price", item.get("unit_price", 0.0))
-                        )
+                        "INSERT INTO order_items (order_id, sku, product_name, quantity, price) VALUES (%s, %s, %s, %s, %s);",
+                        (order_id, std_sku, final_name, qty, final_price)
                     )
 
         # 2. Luôn tính lại total_amount trực tiếp từ bảng order_items để đảm bảo khớp 100% (Fix P0-4)
-        cur.execute(
-            "SELECT COALESCE(SUM(quantity * price), 0) AS real_total FROM order_items WHERE order_id = %s;",
-            (order_id,)
-        )
-        sum_row = cur.fetchone()
-        new_total = float(sum_row["real_total"]) if sum_row else float(cur_order["total_amount"])
+        new_total = _recalculate_order_total(cur, order_id, fallback_total=float(cur_order["total_amount"]))
 
         # 3. Cập nhật bảng orders
         cur.execute(

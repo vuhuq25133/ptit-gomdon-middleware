@@ -157,11 +157,18 @@ DEFAULT_MODEL_BY_CATEGORY = {
 }
 
 
+def _default_initial_stock(sku: str, size: str) -> int:
+    """Sinh tồn kho khởi tạo ổn định (deterministic) cho 290 SKU để đồng bộ hiển thị kho"""
+    seed = sum((idx + 1) * ord(ch) for idx, ch in enumerate(sku))
+    if size in ("M", "L", "XL"):
+        return 12 + (seed % 29)  # 12 -> 40 cái (size phổ biến)
+    # Size S / XXL có vài mẫu tồn ít để dễ quan sát cảnh báo sắp hết
+    val = seed % 20
+    return val if val >= 2 else 3
+
+
 def build_product_catalog() -> Dict[str, Dict[str, Any]]:
-    """
-    Sinh toàn bộ 290 mã SKU chuẩn (58 mẫu x 5 size S, M, L, XL, XXL),
-    kèm giữ lại các SKU Polo/Jean cũ để tương thích ngược với dữ liệu đã có trong DB.
-    """
+    """Sinh đúng 290 mã SKU gốc Alan Walker Store (58 mẫu x 5 size S, M, L, XL, XXL)."""
     catalog: Dict[str, Dict[str, Any]] = {}
 
     for base in BASE_PRODUCTS:
@@ -175,36 +182,8 @@ def build_product_catalog() -> Dict[str, Dict[str, Any]]:
                 "price": float(base["price"]),
                 "type": base["category"],
                 "size": size,
+                "stock": _default_initial_stock(sku, size),
             }
-
-    # Giữ tương thích ngược với các đơn cũ (Polo / Jean từ Giai đoạn 1 & 2)
-    legacy_items = {
-        "POLO-BLK-S": {"name": "Áo Polo Cotton Đen - Size S", "price": 250000.0, "type": "polo", "size": "S"},
-        "POLO-BLK-M": {"name": "Áo Polo Cotton Đen - Size M", "price": 250000.0, "type": "polo", "size": "M"},
-        "POLO-BLK-L": {"name": "Áo Polo Cotton Đen - Size L", "price": 250000.0, "type": "polo", "size": "L"},
-        "POLO-BLK-XL": {"name": "Áo Polo Cotton Đen - Size XL", "price": 250000.0, "type": "polo", "size": "XL"},
-        "POLO-BLK-XXL": {"name": "Áo Polo Cotton Đen - Size XXL", "price": 250000.0, "type": "polo", "size": "XXL"},
-        "POLO-WHT-S": {"name": "Áo Polo Cotton Trắng - Size S", "price": 250000.0, "type": "polo", "size": "S"},
-        "POLO-WHT-M": {"name": "Áo Polo Cotton Trắng - Size M", "price": 250000.0, "type": "polo", "size": "M"},
-        "POLO-WHT-L": {"name": "Áo Polo Cotton Trắng - Size L", "price": 250000.0, "type": "polo", "size": "L"},
-        "POLO-WHT-XL": {"name": "Áo Polo Cotton Trắng - Size XL", "price": 250000.0, "type": "polo", "size": "XL"},
-        "POLO-WHT-XXL": {"name": "Áo Polo Cotton Trắng - Size XXL", "price": 250000.0, "type": "polo", "size": "XXL"},
-        "POLO-NVY-S": {"name": "Áo Polo Cotton Navy - Size S", "price": 250000.0, "type": "polo", "size": "S"},
-        "POLO-NVY-M": {"name": "Áo Polo Cotton Navy - Size M", "price": 250000.0, "type": "polo", "size": "M"},
-        "POLO-NVY-L": {"name": "Áo Polo Cotton Navy - Size L", "price": 250000.0, "type": "polo", "size": "L"},
-        "POLO-NVY-XL": {"name": "Áo Polo Cotton Navy - Size XL", "price": 250000.0, "type": "polo", "size": "XL"},
-        "POLO-NVY-XXL": {"name": "Áo Polo Cotton Navy - Size XXL", "price": 250000.0, "type": "polo", "size": "XXL"},
-        "JEAN-BLU-30": {"name": "Quần Bò Nam Xanh - Size 30", "price": 350000.0, "type": "jean", "size": "30"},
-        "JEAN-BLU-31": {"name": "Quần Bò Nam Xanh - Size 31", "price": 350000.0, "type": "jean", "size": "31"},
-        "JEAN-BLU-32": {"name": "Quần Bò Nam Xanh - Size 32", "price": 350000.0, "type": "jean", "size": "32"},
-    }
-    for sku, meta in legacy_items.items():
-        catalog[sku] = {
-            "sku": sku,
-            "base_code": sku.rsplit("-", 1)[0],
-            "base_name": meta["name"].split(" - ")[0],
-            **meta,
-        }
 
     return catalog
 
@@ -220,7 +199,19 @@ def get_product_by_sku(sku: str) -> Optional[Dict[str, Any]]:
 
 
 def get_catalog_summary() -> Dict[str, Any]:
-    """Trả về dữ liệu Catalog chuẩn hóa cho Landing Page và Web Frontend"""
+    """Trả về toàn bộ 290 mã SKU gốc Alan Walker Store (kèm tồn kho khởi tạo) cho Landing Page & Web Hub"""
+    all_skus = [
+        {
+            "sku": sku,
+            "name": meta["name"],
+            "base_name": meta.get("base_name", meta["name"]),
+            "price": float(meta["price"]),
+            "category": meta.get("type", ""),
+            "size": meta.get("size", ""),
+            "stock": int(meta.get("stock", 20)),
+        }
+        for sku, meta in PRODUCT_CATALOG.items()
+    ]
     return {
         "sizes": SIZES,
         "categories": [
@@ -230,7 +221,8 @@ def get_catalog_summary() -> Dict[str, Any]:
             {"id": "jacket", "label": "Jackets - Áo Khoác (3 mẫu)"},
         ],
         "base_products": BASE_PRODUCTS,
+        "skus": all_skus,
         "total_base_products": len(BASE_PRODUCTS),
-        "total_skus": len(BASE_PRODUCTS) * len(SIZES),
+        "total_skus": len(all_skus),
     }
 

@@ -2,7 +2,7 @@
 name: webhook-integrator
 description: >-
   Quy chuẩn tích hợp, kiểm thử và debug Webhook thời gian thực cho Facebook Graph API,
-  Zalo OA API và kết nối ngược 2 chiều với Shoptrack.
+  Zalo OA API và kết nối ngược 2 chiều với VietShip.
 ---
 
 # Quy trình Tích hợp Webhook Đa kênh (Webhook Integrator)
@@ -41,8 +41,8 @@ Vì Meta (Facebook) và Zalo yêu cầu URL Webhook phải là **HTTPS công kha
 
 ## 3. TƯƠNG TÁC 2 CHIỀU (OUTBOUND MESSAGING)
 
-Để nhân viên CSKH trả lời từ Shoptrack và tin nhắn tự bay về Messenger/Zalo của khách:
-1. Shoptrack gửi yêu cầu sang Middleware:
+Để nhân viên CSKH trả lời từ VietShip và tin nhắn tự bay về Messenger/Zalo của khách:
+1. VietShip gửi yêu cầu sang Middleware:
    `POST /api/v1/outbound/messages`
    ```json
    {
@@ -55,4 +55,4 @@ Vì Meta (Facebook) và Zalo yêu cầu URL Webhook phải là **HTTPS công kha
 2. Middleware tra cứu `page_access_token` tương ứng với `page_id` trong cơ sở dữ liệu.
 3. Middleware gọi Graph API của Meta:
    `POST https://graph.facebook.com/v19.0/{page_id}/messages`
-4. Trả về kết quả xác nhận cho Shoptrack.
+4. Trả về kết quả xác nhận cho VietShip.

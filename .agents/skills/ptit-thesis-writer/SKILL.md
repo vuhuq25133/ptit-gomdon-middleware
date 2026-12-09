@@ -15,7 +15,7 @@ Cuốn khóa luận tốt nghiệp ngành CNTT / KTPM / KTDL tại PTIT bắt bu
 - Bối cảnh thương mại điện tử đa kênh tại Việt Nam (Bán hàng đồng thời trên Web, Fanpage, Zalo, Sàn Shopee, TikTok Shop).
 - Nêu rõ vấn đề thực tế (Pain Points): Nhập liệu thủ công phân tán, sai sót thông tin giao hàng, trùng lặp hồ sơ khách hàng.
 - Khảo sát các giải pháp hiện nay (Pancake, Nhanh.vn, Haravan, Zapier) và chỉ ra điểm giới hạn.
-- Mục tiêu và phạm vi cụ thể của đồ án (Hệ thống gom đơn tích hợp Shoptrack).
+- Mục tiêu và phạm vi cụ thể của đồ án (Hệ thống gom đơn tích hợp VietShip).
 
 ### Chương 2: Cơ sở lý thuyết và Công nghệ liên quan (20 – 25 trang)
 - Kiến trúc hướng sự kiện (Event-driven Architecture) và Webhook thời gian thực.
@@ -35,7 +35,7 @@ Cuốn khóa luận tốt nghiệp ngành CNTT / KTPM / KTDL tại PTIT bắt bu
 - Môi trường triển khai (FastAPI, PostgreSQL, Redis, RabbitMQ, Docker).
 - Đánh giá thực nghiệm độ chính xác bóc tách thông tin (Precision, Recall, F1-Score trên tập mẫu tiếng Việt).
 - Đánh giá hiệu năng chịu tải (Load Testing với Locust: Throughput, Latency khi nhận đồng thời 1.000 webhook/phút).
-- Demo kết quả tích hợp 5 kênh với Shoptrack và chức năng hộp thư chung 2 chiều.
+- Demo kết quả tích hợp 5 kênh với VietShip và chức năng hộp thư chung 2 chiều.
 
 ### Chương 5: Kết luận và Hướng phát triển (3 – 5 trang)
 - Tóm tắt các kết quả đạt được so với mục tiêu ban đầu.
@@ -49,4 +49,4 @@ Cuốn khóa luận tốt nghiệp ngành CNTT / KTPM / KTDL tại PTIT bắt bu
 - **Mọi khẳng định phải có số liệu minh chứng**: Thay vì viết *"hệ thống xử lý rất nhanh"*, phải viết *"hệ thống đạt thời gian phản hồi trung bình 85ms với tỷ lệ lỗi 0% ở mức tải 500 requests/giây"*.
 - **Chuẩn bị sẵn câu trả lời phản biện**:
   1. *Làm sao đảm bảo không bị cướp khách trên Facebook?* $\rightarrow$ Trình bày cơ chế Webhook nhận diện SĐT và gọi Graph API ẩn comment tức thì trong <200ms.
-  2. *Làm sao không bị mất đơn khi Shoptrack bị sập?* $\rightarrow$ Trình bày cơ chế hàng đợi RabbitMQ với chính sách Retry Exponential Backoff và Dead Letter Queue.
+  2. *Làm sao không bị mất đơn khi VietShip bị sập?* $\rightarrow$ Trình bày cơ chế hàng đợi RabbitMQ với chính sách Retry Exponential Backoff và Dead Letter Queue.

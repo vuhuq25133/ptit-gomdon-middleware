@@ -19,17 +19,17 @@ Các shop bán hàng online tại Việt Nam hiện đang bán trên **5 kênh �
 | **TikTok Shop** | Đơn qua video/live | TikTok Partner API |
 
 **Vấn đề hiện tại (Pain Point)**:
-1. **Nhập tay từng đơn**: Mỗi kênh một giao diện, nhân viên phải mở từng nơi để sao chép sang Shoptrack (phần mềm quản lý bán hàng).
+1. **Nhập tay từng đơn**: Mỗi kênh một giao diện, nhân viên phải mở từng nơi để sao chép sang VietShip (phần mềm quản lý bán hàng).
 2. **Dễ sai và sót đơn**: Nhầm SĐT, địa chỉ hoặc bỏ sót đơn khi chốt nhiều đơn cùng lúc.
-3. **Một khách, nhiều hồ sơ**: Khách mua ở nhiều kênh bị tách thành nhiều khách khác nhau trong Shoptrack.
+3. **Một khách, nhiều hồ sơ**: Khách mua ở nhiều kênh bị tách thành nhiều khách khác nhau trong VietShip.
 
 ### 1.2. Mục tiêu đề tài
 **Xây dựng Hệ thống Gom đơn Đa nền tảng (Multi-channel Order Consolidation System)** có khả năng:
 * **Tự động thu thập** đơn hàng, tin nhắn, bình luận từ 5 kênh bán hàng.
 * **Chuẩn hóa** dữ liệu đầu vào (bóc tên, SĐT, địa chỉ, sản phẩm) về một mẫu chung duy nhất.
 * **Kiểm tra & Khử trùng**: Gộp khách trùng theo SĐT, map SKU, chặn đơn trùng.
-* **Đẩy tự động** khách hàng + đơn hàng + hội thoại vào **Shoptrack** qua API.
-* **Gửi câu trả lời** từ Shoptrack ngược lại về Facebook và Zalo (Hộp thư chung 2 chiều).
+* **Đẩy tự động** khách hàng + đơn hàng + hội thoại vào **VietShip** qua API.
+* **Gửi câu trả lời** từ VietShip ngược lại về Facebook và Zalo (Hộp thư chung 2 chiều).
 
 ---
 
@@ -38,14 +38,14 @@ Các shop bán hàng online tại Việt Nam hiện đang bán trên **5 kênh �
 ### 2.1. Luồng dữ liệu chính (Data Flow)
 
 ```
-ĐẦU VÀO (5 kênh)          XỬ LÝ (Hệ thống gom đơn)          ĐẦU RA (Shoptrack)
+ĐẦU VÀO (5 kênh)          XỬ LÝ (Hệ thống gom đơn)          ĐẦU RA (VietShip)
 ──────────────────    ─────────────────────────────────    ───────────────────────
 Landing Page ─────┐   ┌─ 1. Thu thập (Ingest)              Thông tin khách hàng
 Facebook ─────────┼──→│  2. Chuẩn hóa (Normalize)     ──→  Đơn hàng
 Zalo OA ──────────┤   │  3. Kiểm tra (Validate/Dedup)      Tin nhắn & bình luận
-Shopee ───────────┤   └─ 4. Đẩy đi (Push to Shoptrack)
+Shopee ───────────┤   └─ 4. Đẩy đi (Push to VietShip)
 TikTok Shop ──────┘
-                       Chiều ngược: Shoptrack → trả lời → Facebook, Zalo
+                       Chiều ngược: VietShip → trả lời → Facebook, Zalo
 ```
 
 ### 2.2. Mẫu dữ liệu chuẩn hóa (Unified Schema)
@@ -73,7 +73,7 @@ TikTok Shop ──────┘
 flowchart LR
     A["1. Thu thập<br/>(Ingest)"] --> B["2. Chuẩn hóa<br/>(Normalize)"]
     B --> C["3. Kiểm tra<br/>(Validate & Dedup)"]
-    C --> D["4. Đẩy đi<br/>(Push to Shoptrack)"]
+    C --> D["4. Đẩy đi<br/>(Push to VietShip)"]
 
     style A fill:#4CAF50,color:white
     style B fill:#2196F3,color:white
@@ -91,28 +91,28 @@ flowchart LR
 * Khách bấm gửi form → Form gửi kèm mã chiến dịch quảng cáo.
 * Hệ thống kiểm tra: SĐT đúng định dạng, có địa chỉ, chặn spam.
 * Tạo khách (nhận ra khách cũ theo SĐT) và tạo đơn mới.
-* **Đẩy tự động vào Shoptrack**, không cần nhân viên xác nhận.
+* **Đẩy tự động vào VietShip**, không cần nhân viên xác nhận.
 
 ### 3.2. Facebook (Comment + Messenger, Semi-automated)
 **Luồng Comment bài viết/Live:**
 * Nhận comment kèm thông tin Page và bài viết → Quét SĐT trong comment → Ẩn comment (chống bị cướp khách) → Nhắn tin mở chat với khách.
 
 **Luồng Messenger:**
-* Nhận tin nhắn từ mọi Page → Bóc tên, SĐT, địa chỉ → Tạo đơn nháp điền sẵn → **Nhân viên chốt đơn** ngay trong Shoptrack.
-* Tin nhắn của **nhiều Page về chung một hộp thư** trong Shoptrack.
+* Nhận tin nhắn từ mọi Page → Bóc tên, SĐT, địa chỉ → Tạo đơn nháp điền sẵn → **Nhân viên chốt đơn** ngay trong VietShip.
+* Tin nhắn của **nhiều Page về chung một hộp thư** trong VietShip.
 
 ### 3.3. Zalo OA (Semi-automated)
 * Khách nhắn Zalo (thông tin mua hàng hoặc ảnh bill chuyển khoản).
 * Zalo OA webhook báo về → Xử lý bóc tên, SĐT, địa chỉ → Tạo đơn nháp.
-* Nhân viên trả lời khách & xác nhận đơn → Khách + đơn vào Shoptrack.
+* Nhân viên trả lời khách & xác nhận đơn → Khách + đơn vào VietShip.
 * Ảnh bill lưu kèm đơn để đối chiếu. Tin Zalo hiện chung hộp thư với Facebook.
 
 ### 3.4. Shopee (Tự động hoàn toàn qua API)
-* Khách đặt hàng → **Shopee Open API** báo đơn mới → Map mã SKU sàn → SKU chung → Đẩy vào Shoptrack.
+* Khách đặt hàng → **Shopee Open API** báo đơn mới → Map mã SKU sàn → SKU chung → Đẩy vào VietShip.
 * Không cần nhân viên xác nhận, chỉ cần map SKU & đồng bộ trạng thái đơn.
 
 ### 3.5. TikTok Shop (Tự động hoàn toàn qua API)
-* Khách mua qua video/live → **TikTok Partner API** trả đơn + mã bưu kiện → Map SKU → Đẩy vào Shoptrack.
+* Khách mua qua video/live → **TikTok Partner API** trả đơn + mã bưu kiện → Map SKU → Đẩy vào VietShip.
 
 ---
 
@@ -131,7 +131,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    A["1. Landing Page<br/>Toàn quyền kiểm soát<br/>Dựng luồng chuẩn, thử đẩy Shoptrack"] --> B["2. Facebook<br/>Dùng lại luồng chuẩn<br/>Thêm comment + hộp thư chung"]
+    A["1. Landing Page<br/>Toàn quyền kiểm soát<br/>Dựng luồng chuẩn, thử đẩy VietShip"] --> B["2. Facebook<br/>Dùng lại luồng chuẩn<br/>Thêm comment + hộp thư chung"]
     B --> C["3. Zalo<br/>Dùng lại phần bóc tách FB<br/>Thêm ảnh bill + trả lời"]
     C --> D["4. Shopee<br/>Đăng ký Open API<br/>Map SKU sàn → SKU chung"]
     D --> E["5. TikTok Shop<br/>Đăng ký Partner API<br/>Dùng lại phần map SKU"]
@@ -145,7 +145,7 @@ flowchart LR
 
 * **Bước 1–3**: Kênh do mình kiểm soát (Landing Page, Facebook, Zalo).
 * **Bước 4–5**: Kênh sàn, phụ thuộc API bên ngoài (Shopee, TikTok).
-* **Tiêu chí hoàn thành mỗi bước**: Đơn của kênh đó vào Shoptrack **đúng khách, đúng đơn, đúng nguồn, không trùng**.
+* **Tiêu chí hoàn thành mỗi bước**: Đơn của kênh đó vào VietShip **đúng khách, đúng đơn, đúng nguồn, không trùng**.
 
 ---
 
@@ -154,30 +154,30 @@ flowchart LR
 ### ✅ Trong phạm vi (Nhóm làm):
 * Thu thập đơn, tin nhắn, bình luận từ 5 kênh.
 * Chuẩn hóa, kiểm tra và gắn nguồn.
-* Đẩy khách, đơn, hội thoại vào Shoptrack.
-* Gửi câu trả lời từ Shoptrack về Facebook, Zalo.
+* Đẩy khách, đơn, hội thoại vào VietShip.
+* Gửi câu trả lời từ VietShip về Facebook, Zalo.
 
-### ❌ Shoptrack đảm nhiệm (Không nằm trong scope):
+### ❌ VietShip đảm nhiệm (Không nằm trong scope):
 * Tồn kho và vận chuyển.
 * Màn hình hộp thư, thống kê và báo cáo.
 
-### ❓ Phân tích & Câu trả lời chi tiết cho các thắc mắc về Shoptrack:
+### ❓ Phân tích & Câu trả lời chi tiết cho các thắc mắc về VietShip:
 
-#### 1. Shoptrack có API nhận khách, đơn, tin nhắn và gửi tin trả lời không?
+#### 1. VietShip có API nhận khách, đơn, tin nhắn và gửi tin trả lời không?
 * **Câu trả lời**: **CÓ – Đây là yêu cầu bắt buộc đối với kiến trúc Middleware 2 chiều (Bidirectional Integration)**.
 * **Chi tiết kỹ thuật**:
-  * **Chiều vào (Middleware → Shoptrack)**: Shoptrack cung cấp bộ REST API tiếp nhận dữ liệu đã được chuẩn hóa:
+  * **Chiều vào (Middleware → VietShip)**: VietShip cung cấp bộ REST API tiếp nhận dữ liệu đã được chuẩn hóa:
     * `POST /api/v1/customers`: Đẩy thông tin khách hàng đã qua khử trùng.
     * `POST /api/v1/orders`: Đẩy đơn hàng (bao gồm đơn nháp `draft` từ FB/Zalo và đơn tự động `approved` từ Web/Sàn).
     * `POST /api/v1/conversations/messages`: Đẩy tin nhắn Messenger, bình luận Facebook, tin nhắn Zalo vào Hộp thư chung.
-  * **Chiều ra (Shoptrack → Middleware → Facebook/Zalo)**: Shoptrack phát Outbound Webhook `POST /webhook/shoptrack/reply` khi nhân viên gõ câu trả lời trên màn hình Hộp thư chung. Middleware nhận sự kiện này, tra cứu đúng Page/OA Token và gọi Graph API/Zalo API gửi tin nhắn lại cho khách.
-  * *Phương án dự phòng đồ án*: Nếu Shoptrack của công ty chậm cấp API, ta tự dựng **Mock Shoptrack Server** (FastAPI) với đúng bộ Swagger spec này để tiến độ không bị nghẽn.
+  * **Chiều ra (VietShip → Middleware → Facebook/Zalo)**: VietShip phát Outbound Webhook `POST /webhook/vietship/reply` khi nhân viên gõ câu trả lời trên màn hình Hộp thư chung. Middleware nhận sự kiện này, tra cứu đúng Page/OA Token và gọi Graph API/Zalo API gửi tin nhắn lại cho khách.
+  * *Phương án dự phòng đồ án*: Nếu VietShip của công ty chậm cấp API, ta tự dựng **Mock VietShip Server** (FastAPI) với đúng bộ Swagger spec này để tiến độ không bị nghẽn.
 
 #### 2. Trường nào bắt buộc, gồm cả trường nguồn để thống kê?
 * **Câu trả lời**: Căn cứ theo mẫu dữ liệu chuẩn (Trang 5 & 12 trong tài liệu GVHD), danh sách trường bắt buộc bao gồm:
   * **Khách hàng**: `phone` (Khóa chính nhận diện), `full_name` (Họ tên), `address` (Địa chỉ giao hàng).
   * **Đơn hàng**: `source_channel` (Kênh bán: `landing_page`, `facebook`, `zalo`, `shopee`, `tiktok`), `source_order_id` (Mã đơn gốc - Idempotency key), `status` (`draft` | `approved`), `items` (`master_sku`, `quantity`, `unit_price`), `total_amount`.
-  * **Trường nguồn gắn vào để Shoptrack thống kê (Bắt buộc có trong `source_metadata`)**:
+  * **Trường nguồn gắn vào để VietShip thống kê (Bắt buộc có trong `source_metadata`)**:
     * **Facebook Comment/Live**: `page_id`, `page_name`, `post_id` (ID bài viết / buổi Live).
     * **Facebook Messenger**: `page_id`, `page_name`.
     * **Zalo**: `zalo_oa_id`, `oa_name`.
@@ -197,8 +197,8 @@ flowchart LR
 * **Câu trả lời**: **HOÀN TOÀN GỘP ĐƯỢC VÀ ĐÂY LÀ YÊU CẦU TRỌNG TÂM CỦA ĐỀ TÀI (Trang 8, 9, 10 trong PDF)**.
 * **Chi tiết kỹ thuật**:
   * Hệ thống Middleware hứng Webhook từ nhiều Fanpage khác nhau (Page 1, Page 2, Page Ads...) và Zalo OA.
-  * Tất cả tin nhắn/comment được Middleware đóng gói về chung 1 chuẩn `Message Schema` mang thông tin định danh nguồn (`page_id`, `channel_type`) rồi đẩy sang Shoptrack qua API Hộp thư chung.
-  * Khi nhân viên Shoptrack gõ câu trả lời, Middleware sẽ đọc `page_id` đính kèm để dùng đúng **Access Token** của Fanpage/OA đó và gửi tin phản hồi đến đúng người nhận.
+  * Tất cả tin nhắn/comment được Middleware đóng gói về chung 1 chuẩn `Message Schema` mang thông tin định danh nguồn (`page_id`, `channel_type`) rồi đẩy sang VietShip qua API Hộp thư chung.
+  * Khi nhân viên VietShip gõ câu trả lời, Middleware sẽ đọc `page_id` đính kèm để dùng đúng **Access Token** của Fanpage/OA đó và gửi tin phản hồi đến đúng người nhận.
 
 ---
 
@@ -211,7 +211,7 @@ flowchart LR
   * **NLP/Regex** bóc tách SĐT, tên, địa chỉ từ văn bản tự do (tin nhắn Messenger, Zalo).
   * **Deduplication** khách hàng xuyên kênh.
   * **Idempotent API calls** đảm bảo không đẩy đơn trùng.
-  * **Message Queue + Retry** đảm bảo không mất đơn khi Shoptrack lỗi.
+  * **Message Queue + Retry** đảm bảo không mất đơn khi VietShip lỗi.
 
 ### [2] ĐỘ SÂU KỸ THUẬT & KIẾN TRÚC
 * **Kiến trúc đề xuất**: Event-driven Microservice / Message Broker Architecture.
@@ -228,7 +228,7 @@ flowchart LR
 
 ### [4] TÍNH TOÁN KHẢ THI & NGUỒN LỰC
 * **API credentials**: Cần tài khoản Developer Facebook, Zalo, Shopee, TikTok (miễn phí đăng ký sandbox/test mode).
-* **Shoptrack API**: Cần liên hệ Shoptrack để xin tài liệu API và test key.
+* **VietShip API**: Cần liên hệ VietShip để xin tài liệu API và test key.
 * **Hạ tầng**: Có thể chạy trên VPS nhỏ hoặc Docker local.
 
 ### [5] CẤU TRÚC BÁO CÁO 60–100 TRANG
@@ -239,7 +239,7 @@ flowchart LR
 * **Chương 5**: Kết luận & Hướng phát triển.
 
 ### [6] PHÂN CẤP PHẠM VI
-* **MVP (7.5–8.0)**: Landing Page + Facebook Messenger → Shoptrack hoạt động end-to-end.
+* **MVP (7.5–8.0)**: Landing Page + Facebook Messenger → VietShip hoạt động end-to-end.
 * **Target (8.5–9.0)**: Thêm Zalo OA + hộp thư chung 2 chiều + Shopee API.
 * **Stretch (9.5–10)**: Thêm TikTok Shop + Dashboard thống kê nguồn + NLP tự động bóc tách tin nhắn.
 

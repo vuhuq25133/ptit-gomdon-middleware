@@ -117,7 +117,7 @@ def extract_address(text: str, detected_phone: Optional[str] = None) -> Tuple[Op
     # Các từ khóa nhận diện bắt đầu đoạn địa chỉ
     address_prefixes = [
         r"(?:đ/c|đc|địa chỉ|dia chi)\s*[:：\-]?\s*",
-        r"(?:ship\s*(?:đến|về|qua)|gửi\s*(?:đến|về|qua)|giao\s*(?:đến|về|qua))\s*[:：\-]?\s*",
+        r"(?:ship\s*(?:đến|về|qua)|gửi\s*(?:đến|về|qua)|giao\s*(?:đến|về|qua)?)\s*[:：\-]?\s*",
         r"\b(?:về|ve)\s+([A-Za-z0-9]+[/\w\s,]+)",
     ]
 
@@ -220,6 +220,26 @@ def _extract_quantity_from_clause(clause_lower: str) -> int:
     return 1
 
 
+def _build_item(sku: str, quantity: int) -> Dict[str, Any]:
+    """Đóng gói thông tin mặt hàng chuẩn từ PRODUCT_CATALOG"""
+    meta = PRODUCT_CATALOG[sku]
+    return {
+        "sku": sku,
+        "name": meta["name"],
+        "quantity": quantity,
+        "price": meta["price"],
+        "unit_price": meta["price"],
+    }
+
+
+CATEGORY_KEYWORDS_MAP = [
+    ("hoodie", ["hoodie", "áo nỉ", "ao ni", "áo mũ", "ao mu"]),
+    ("longsleeve", ["longsleeve", "long sleeve", "dài tay", "dai tay", "tay dài", "tay dai"]),
+    ("jacket", ["jacket", "windbreaker", "áo khoác", "ao khoac", "áo gió", "ao gio"]),
+    ("shirt", ["t-shirt", "tshirt", "tee", "jersey", "áo thun", "ao thun", "áo phông", "ao phong", "shirt"]),
+]
+
+
 def _extract_single_clause_item(clause: str) -> Optional[Dict[str, Any]]:
     """Bóc tách 1 dòng sản phẩm từ 1 mệnh đề con"""
     clause_lower = clause.lower().strip()
@@ -234,12 +254,10 @@ def _extract_single_clause_item(clause: str) -> Optional[Dict[str, Any]]:
     if sku_direct:
         raw_code = sku_direct.group(1)
         if raw_code in PRODUCT_CATALOG:
-            meta = PRODUCT_CATALOG[raw_code]
-            return {"sku": raw_code, "name": meta["name"], "quantity": quantity, "price": meta["price"], "unit_price": meta["price"]}
+            return _build_item(raw_code, quantity)
         full_sku = f"{raw_code}-{size}"
         if full_sku in PRODUCT_CATALOG:
-            meta = PRODUCT_CATALOG[full_sku]
-            return {"sku": full_sku, "name": meta["name"], "quantity": quantity, "price": meta["price"], "unit_price": meta["price"]}
+            return _build_item(full_sku, quantity)
 
     # 2. So khớp từ khóa của 58 mẫu áo Alan Walker Store (ưu tiên cụm từ khóa dài & cụ thể nhất)
     best_base = None
@@ -252,60 +270,17 @@ def _extract_single_clause_item(clause: str) -> Optional[Dict[str, Any]]:
                 best_kw_len = len(kw)
 
     if best_base:
-        sku = f"{best_base['code']}-{size}"
-        meta = PRODUCT_CATALOG[sku]
-        return {
-            "sku": sku,
-            "name": meta["name"],
-            "quantity": quantity,
-            "price": meta["price"],
-            "unit_price": meta["price"],
-        }
+        return _build_item(f"{best_base['code']}-{size}", quantity)
 
     # 3. So khớp theo 4 nhóm áo Alan Walker chung (hoodie, longsleeve, jacket, shirt/jersey/tee)
-    if any(k in clause_lower for k in ["hoodie", "áo nỉ", "ao ni", "áo mũ", "ao mu"]):
-        base_code = DEFAULT_MODEL_BY_CATEGORY["hoodie"]
-        sku = f"{base_code}-{size}"
-        meta = PRODUCT_CATALOG[sku]
-        return {"sku": sku, "name": meta["name"], "quantity": quantity, "price": meta["price"], "unit_price": meta["price"]}
+    for cat_key, kw_list in CATEGORY_KEYWORDS_MAP:
+        if any(re.search(r"\b" + re.escape(k) + r"\b", clause_lower) for k in kw_list):
+            base_code = DEFAULT_MODEL_BY_CATEGORY[cat_key]
+            return _build_item(f"{base_code}-{size}", quantity)
 
-    if any(k in clause_lower for k in ["longsleeve", "long sleeve", "dài tay", "dai tay", "tay dài", "tay dai"]):
-        base_code = DEFAULT_MODEL_BY_CATEGORY["longsleeve"]
-        sku = f"{base_code}-{size}"
-        meta = PRODUCT_CATALOG[sku]
-        return {"sku": sku, "name": meta["name"], "quantity": quantity, "price": meta["price"], "unit_price": meta["price"]}
-
-    if any(k in clause_lower for k in ["jacket", "windbreaker", "áo khoác", "ao khoac", "áo gió", "ao gio"]):
-        base_code = DEFAULT_MODEL_BY_CATEGORY["jacket"]
-        sku = f"{base_code}-{size}"
-        meta = PRODUCT_CATALOG[sku]
-        return {"sku": sku, "name": meta["name"], "quantity": quantity, "price": meta["price"], "unit_price": meta["price"]}
-
-    if any(k in clause_lower for k in ["t-shirt", "tshirt", "tee", "jersey", "áo thun", "ao thun", "áo phông", "ao phong", "shirt"]):
-        base_code = DEFAULT_MODEL_BY_CATEGORY["shirt"]
-        sku = f"{base_code}-{size}"
-        meta = PRODUCT_CATALOG[sku]
-        return {"sku": sku, "name": meta["name"], "quantity": quantity, "price": meta["price"], "unit_price": meta["price"]}
-
-    # 4. Giữ tương thích với Quần bò / Jean & Áo Polo truyền thống
-    if any(k in clause_lower for k in ["quần bò", "quan bo", "quần jean", "quan jean", "jean", "bò"]):
-        size_match = re.search(r"(?:size|sz|số)?\s*(30|31|32)\b", clause_lower)
-        j_size = size_match.group(1) if size_match else "31"
-        sku = f"JEAN-BLU-{j_size}"
-        meta = PRODUCT_CATALOG[sku]
-        return {"sku": sku, "name": meta["name"], "quantity": quantity, "price": meta["price"], "unit_price": meta["price"]}
-
-    if any(k in clause_lower for k in ["áo polo", "ao polo", "polo", "áo", "ao"]):
-        color = "BLK"
-        if any(w in clause_lower for w in ["trắng", "trang", "white"]):
-            color = "WHT"
-        elif any(w in clause_lower for w in ["navy", "xanh navy", "xanh than", "xanh"]):
-            color = "NVY"
-        sku = f"POLO-{color}-{size}"
-        if sku not in PRODUCT_CATALOG:
-            sku = f"POLO-{color}-L"
-        meta = PRODUCT_CATALOG[sku]
-        return {"sku": sku, "name": meta["name"], "quantity": quantity, "price": meta["price"], "unit_price": meta["price"]}
+    # 4. Nếu khách chỉ nói chung chung "áo" mà không nêu dòng cụ thể -> Gợi ý mẫu áo Alan Walker mặc định theo đúng size
+    if any(re.search(r"\b" + re.escape(k) + r"\b", clause_lower) for k in ["áo", "ao"]):
+        return _build_item(f"{DEFAULT_MODEL_BY_CATEGORY['shirt']}-{size}", quantity)
 
     return None
 
@@ -336,37 +311,31 @@ def extract_items(text: str) -> List[Dict[str, Any]]:
     return extracted_list
 
 
+def _empty_result(intent: str, note: str) -> Dict[str, Any]:
+    return {
+        "has_phone": False,
+        "phone": None,
+        "shipping_address": None,
+        "shipping_city": None,
+        "items": [],
+        "total_amount": 0.0,
+        "confidence_score": 0.0,
+        "intent": intent,
+        "note": note,
+    }
+
+
 def extract_order_from_text(text: str) -> Dict[str, Any]:
     """
     Hàm tổng hợp chính (Main Facade):
     Tiếp nhận văn bản câu chat và bóc tách toàn bộ thông tin Đơn nháp.
     """
     if not text:
-        return {
-            "has_phone": False,
-            "phone": None,
-            "shipping_address": None,
-            "shipping_city": None,
-            "items": [],
-            "total_amount": 0.0,
-            "confidence_score": 0.0,
-            "intent": "empty",
-            "note": "Tin nhắn rỗng"
-        }
+        return _empty_result("empty", "Tin nhắn rỗng")
 
     # Nếu khách nhắn hủy đơn / không mua nữa -> Tuyệt đối không sinh đơn nháp
     if is_cancel_or_negative_intent(text):
-        return {
-            "has_phone": False,
-            "phone": None,
-            "shipping_address": None,
-            "shipping_city": None,
-            "items": [],
-            "total_amount": 0.0,
-            "confidence_score": 0.0,
-            "intent": "cancel",
-            "note": "Khách báo hủy hoặc từ chối mua hàng"
-        }
+        return _empty_result("cancel", "Khách báo hủy hoặc từ chối mua hàng")
 
     phone = extract_phone(text)
     address, city = extract_address(text, detected_phone=phone)

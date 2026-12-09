@@ -5,7 +5,7 @@ Xử lý đơn hàng từ các sàn TMĐT (Shopee, TikTok Shop):
 1. Hỗ trợ cả định dạng chuẩn hóa (Canonical Payload) lẫn JSON nguyên bản của Shopee / TikTok.
 2. Bảo vệ hồ sơ khách hàng khi SĐT bị sàn ẩn một phần (`090****123`).
 3. Tự động quy đổi mã SKU sàn (`model_sku` / `seller_sku`) về mã SKU chuẩn nội bộ qua bảng `sku_mappings`.
-4. Lưu Tầng Silver (`status = 'processing'`) và tự động đẩy thẳng sang ShopTrack (`POST /api/v1/orders`).
+4. Lưu Tầng Silver (`status = 'processing'`) và tự động đẩy thẳng sang VietShip (`POST /api/v1/orders`).
 """
 from typing import Dict, Any, List
 from app.services.bronze_service import update_bronze_status
@@ -15,7 +15,7 @@ from app.services.silver_service import (
     create_silver_order,
 )
 from app.services.chat_extractor import extract_phone
-from app.services.shoptrack_service import push_order_to_shoptrack
+from app.services.vietship_service import push_order_to_vietship
 
 
 def _extract_marketplace_fields(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -96,15 +96,9 @@ def _extract_marketplace_fields(data: Dict[str, Any]) -> Dict[str, Any]:
             or it.get("item_name")
             or f"Sản phẩm {sku}"
         )
-        raw_qty = (
-            it["quantity"]
-            if "quantity" in it and it["quantity"] is not None
-            else (
-                it["model_quantity_purchased"]
-                if "model_quantity_purchased" in it and it["model_quantity_purchased"] is not None
-                else 1
-            )
-        )
+        raw_qty = it.get("quantity")
+        if raw_qty is None:
+            raw_qty = it.get("model_quantity_purchased", 1)
         qty = int(raw_qty)
         if qty <= 0:
             raise ValueError(f"INVALID_MARKETPLACE_QTY: Số lượng của SKU '{sku}' không hợp lệ ({qty})")
@@ -141,7 +135,7 @@ def _extract_marketplace_fields(data: Dict[str, Any]) -> Dict[str, Any]:
 def handle_marketplace_order(data: dict):
     """
     Xử lý đơn hàng từ Shopee hoặc TikTok Shop:
-    Chuẩn hóa -> Khử trùng khách -> Map SKU chuẩn -> Lưu Silver ('processing') -> Đẩy thẳng ShopTrack.
+    Chuẩn hóa -> Khử trùng khách -> Map SKU chuẩn -> Lưu Silver ('processing') -> Đẩy thẳng VietShip.
     """
     raw_order_id = data["raw_order_id"]
     parsed = _extract_marketplace_fields(data)
@@ -187,8 +181,8 @@ def handle_marketplace_order(data: dict):
     )
     print(f"   [+] Đã chuẩn hóa Tầng Silver: Mã đơn {order_code} (Status: 'processing')")
 
-    # 3. Tự động đẩy thẳng sang ShopTrack & ghi sync_audit_logs
-    push_order_to_shoptrack(order_code)
+    # 3. Tự động đẩy thẳng sang VietShip & ghi sync_audit_logs
+    push_order_to_vietship(order_code)
 
     # 4. Cập nhật Tầng Bronze -> 'processed'
     update_bronze_status(raw_order_id, "processed")

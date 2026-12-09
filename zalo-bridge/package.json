@@ -1,0 +1,14 @@
+{
+  "name": "ptit-zalo-bridge",
+  "version": "1.0.0",
+  "description": "Dich vu cau noi Zalo (zca-js) cho He thong Gom don Da nen tang PTIT",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "zca-js": "^2.0.0"
+  }
+}
+

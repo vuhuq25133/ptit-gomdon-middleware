@@ -51,3 +51,9 @@ $RECYCLE.BIN/
 **/data/
 **/uploads/
 
+# 9. Node.js & Thông tin phiên đăng nhập Zalo Bridge (Bảo mật không đẩy lên Git)
+**/node_modules/
+zalo-bridge/credentials.json
+zalo-bridge/qr.png
+
+

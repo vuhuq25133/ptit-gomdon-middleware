@@ -27,12 +27,14 @@ from app.services.bronze_service import update_bronze_status
 # Import các handlers chuyên biệt theo từng kênh
 from app.workers.handlers.landing_page_handler import handle_landing_page_order
 from app.workers.handlers.facebook_handler import handle_facebook_message
+from app.workers.handlers.zalo_handler import handle_zalo_message
 from app.workers.handlers.marketplace_handler import handle_marketplace_order
 
 # Bản đồ đăng ký các bộ xử lý theo kênh bán (Registry Pattern)
 CHANNEL_HANDLERS = {
     "landing_page": handle_landing_page_order,
     "facebook": handle_facebook_message,
+    "zalo": handle_zalo_message,
     "shopee": handle_marketplace_order,
     "tiktok": handle_marketplace_order,
 }

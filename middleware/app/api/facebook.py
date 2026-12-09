@@ -6,7 +6,6 @@ Tiếp nhận và xác thực Webhook từ Meta Graph API:
 - Task 2.2: POST /webhook (Hứng sự kiện tin nhắn & lưu Bronze Idempotent, đẩy RabbitMQ)
 """
 import time
-from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import PlainTextResponse

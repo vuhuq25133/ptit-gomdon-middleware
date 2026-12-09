@@ -8,11 +8,11 @@ from app.services.silver_service import (
     get_or_create_customer,
     create_silver_order
 )
-from app.services.shoptrack_service import push_order_to_shoptrack
+from app.services.vietship_service import push_order_to_vietship
 
 
 def handle_landing_page_order(data: dict):
-    """Xử lý đơn hàng trực tiếp từ Landing Page (Đơn đủ thông tin -> status: 'processing' -> Đẩy ShopTrack)"""
+    """Xử lý đơn hàng trực tiếp từ Landing Page (Đơn đủ thông tin -> status: 'processing' -> Đẩy VietShip)"""
     raw_order_id = data["raw_order_id"]
     source_order_id = data["source_order_id"]
     cust_data = data["customer"]
@@ -52,8 +52,8 @@ def handle_landing_page_order(data: dict):
     )
     print(f"   [+] Đã lưu vào Tầng Silver (bảng orders): Mã đơn {order_code} (Status: 'processing')")
 
-    # 3. Tự động đẩy đơn đủ thông tin sang hệ thống kho vận ShopTrack & ghi sync_audit_logs
-    push_order_to_shoptrack(order_code)
+    # 3. Tự động đẩy đơn đủ thông tin sang hệ thống kho vận VietShip & ghi sync_audit_logs
+    push_order_to_vietship(order_code)
 
     # 4. Cập nhật Tầng Bronze -> 'processed'
     update_bronze_status(raw_order_id, "processed")
