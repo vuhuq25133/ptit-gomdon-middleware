@@ -1,13 +1,3 @@
-"""
-Zalo Webhook Ingestion Router (Giai đoạn 3 - Task Zalo-2)
-=========================================================
-Tiếp nhận tin nhắn thời gian thực từ `zalo-bridge` (zca-js) hoặc Zalo OA Webhook:
-- POST /inbound/zalo/webhook:
-  1. Chặn tin nhắn tự gửi (is_self / Self-Echo Loop).
-  2. Lưu nguyên bản vào Tầng Bronze (`raw_orders`) kèm khóa chống trùng `ZL_{msg_id}`.
-  3. Đẩy sự kiện vào RabbitMQ (`orders.exchange`, routing key `order.zalo.message`).
-  4. Phản hồi 200 OK trong <15ms.
-"""
 import time
 from fastapi import APIRouter, HTTPException, status
 
@@ -27,11 +17,11 @@ router = APIRouter(prefix="/zalo", tags=["Zalo Webhook (zca-js / Zalo OA)"])
 def receive_zalo_webhook(payload: ZaloWebhookPayload):
     start_time = time.time()
 
-    # 1. Chặn tin nhắn do chính Shop gửi đi (Chống Self-Echo Loop ở cả Bridge lẫn Gateway)
+    # Chặn tin nhắn tự gửi (self-echo)
     if payload.is_self or (payload.event_name and "oa_send" in payload.event_name):
         return ZaloWebhookResponse(status="IGNORED_SELF_ECHO", processed_messages=0, raw_order_ids=[])
 
-    # 2. Chuẩn hóa trường dữ liệu từ cả 2 định dạng (zalo-bridge phẳng & Zalo OA lồng)
+    # Chuẩn hóa trường dữ liệu từ cả 2 định dạng
     sender_id = payload.sender_id or (payload.sender or {}).get("id")
     msg_id = payload.message_id or (payload.message or {}).get("msg_id")
     message_text = payload.text or (payload.message or {}).get("text")
@@ -45,7 +35,7 @@ def receive_zalo_webhook(payload: ZaloWebhookPayload):
     source_order_id = msg_id if msg_id.startswith("ZL_") else f"ZL_{msg_id}"
     sender_name = payload.sender_name or f"Khách Zalo ({sender_id[-4:]})"
 
-    # 3. Lưu nguyên bản vào Tầng Bronze kèm khóa chống trùng (Idempotent)
+    # Lưu nguyên bản vào Tầng Bronze kèm khóa chống trùng (Idempotent)
     try:
         raw_order_id = save_to_bronze(
             source_channel="zalo",
@@ -63,7 +53,7 @@ def receive_zalo_webhook(payload: ZaloWebhookPayload):
         print(f"[⚡ IDEMPOTENT SKIP] Tin nhắn Zalo {source_order_id} đã được xử lý trước đó, bỏ qua!")
         return ZaloWebhookResponse(status="EVENT_RECEIVED", processed_messages=0, raw_order_ids=[])
 
-    # 4. Đóng gói và bắn sự kiện vào RabbitMQ (Routing key: order.zalo.message)
+    # Đẩy sự kiện vào RabbitMQ (order.zalo.message)
     message_payload = {
         "raw_order_id": raw_order_id,
         "source_channel": "zalo",
@@ -104,4 +94,3 @@ def receive_zalo_webhook(payload: ZaloWebhookPayload):
         processed_messages=1,
         raw_order_ids=[raw_order_id]
     )
-

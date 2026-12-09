@@ -1,10 +1,3 @@
-"""
-Facebook Messenger Webhook Ingestion Router
-===========================================
-Tiếp nhận và xác thực Webhook từ Meta Graph API:
-- Task 2.1: GET  /webhook (Xác thực Meta Hub Challenge)
-- Task 2.2: POST /webhook (Hứng sự kiện tin nhắn & lưu Bronze Idempotent, đẩy RabbitMQ)
-"""
 import time
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -28,12 +21,7 @@ def verify_facebook_webhook(
     hub_verify_token: str = Query(..., alias="hub.verify_token", description="Token bí mật cài đặt trên Meta App"),
     hub_challenge: str = Query(..., alias="hub.challenge", description="Mã thử thách từ Meta")
 ):
-    """
-    Task 2.1: Xác thực Webhook Meta Graph API
-    -----------------------------------------
-    Meta gửi: GET /inbound/facebook/webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...
-    Kiểm tra verify_token khớp với cấu hình hệ thống và phản hồi chuỗi hub.challenge dạng plain text.
-    """
+    """Task 2.1: Xác thực Webhook Meta Graph API"""
     if hub_mode == "subscribe" and hub_verify_token == settings.FB_VERIFY_TOKEN:
         print("\n" + "=" * 70)
         print("[+] [FACEBOOK WEBHOOK] XAC THUC HUB CHALLENGE THANH CONG!")
@@ -60,15 +48,7 @@ def verify_facebook_webhook(
     summary="Tiếp nhận tin nhắn Facebook Messenger (Task 2.2)"
 )
 async def receive_facebook_webhook(payload: FacebookWebhookPayload):
-    """
-    Task 2.2: Cổng tiếp nhận sự kiện Facebook Messenger
-    --------------------------------------------------
-    1. Tiếp nhận payload JSON sự kiện từ Meta Graph API.
-    2. Bỏ qua tin nhắn echo (tin nhắn do Fanpage gửi ra).
-    3. Lưu nguyên bản JSON vào Tầng Bronze (bảng raw_orders, kiểm tra Idempotent theo source_channel + source_order_id).
-    4. Bắn sự kiện sang RabbitMQ (Exchange: orders.exchange, Routing key: order.facebook.message).
-    5. Phản hồi nhanh HTTP 200 cho Meta kèm trạng thái EVENT_RECEIVED.
-    """
+    """Task 2.2: Cổng tiếp nhận sự kiện Facebook Messenger"""
     start_time = time.time()
     processed_count = 0
     created_raw_order_ids = []
@@ -78,11 +58,11 @@ async def receive_facebook_webhook(payload: FacebookWebhookPayload):
         events = (entry.messaging or []) + (entry.standby or [])
 
         for event in events:
-            # 1. Bỏ qua nếu là tin nhắn do chính Fanpage gửi đi (echo)
+            # Bỏ qua nếu là tin nhắn do chính Fanpage gửi đi (echo)
             if event.message and event.message.is_echo:
                 continue
 
-            # 2. Bỏ qua nếu không có nội dung văn bản (chỉ xử lý tin nhắn text)
+            # Bỏ qua nếu không có nội dung văn bản (chỉ xử lý tin nhắn text)
             if not event.message or not event.message.text:
                 continue
 
@@ -91,7 +71,7 @@ async def receive_facebook_webhook(payload: FacebookWebhookPayload):
             message_text = event.message.text.strip()
             source_order_id = f"FB_{mid}"
 
-            # 3. Lưu nguyên bản Tầng Bronze kèm khóa chống trùng (Idempotent)
+            # Lưu nguyên bản Tầng Bronze kèm khóa chống trùng (Idempotent)
             try:
                 raw_order_id = save_to_bronze(
                     source_channel="facebook",
@@ -105,14 +85,14 @@ async def receive_facebook_webhook(payload: FacebookWebhookPayload):
                     detail=f"Lỗi lưu trữ kho Bronze Facebook: {str(e)}"
                 )
 
-            # 3.1. Nếu raw_order_id là None -> Sự kiện Webhook bị Meta gửi lặp (Retry) -> Bỏ qua ngay (Idempotent)
+            # Bỏ qua nếu webhook bị Meta gửi trùng
             if raw_order_id is None:
                 print(f"[⚡ IDEMPOTENT SKIP] Tin nhắn Facebook {source_order_id} đã được xử lý trước đó, bỏ qua!")
                 continue
 
             created_raw_order_ids.append(raw_order_id)
 
-            # 4. Đóng gói và bắn sự kiện vào RabbitMQ (Routing key: order.facebook.message)
+            # Đẩy sự kiện vào RabbitMQ (order.facebook.message)
             message_payload = {
                 "raw_order_id": raw_order_id,
                 "source_channel": "facebook",

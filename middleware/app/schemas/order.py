@@ -13,7 +13,7 @@ class LandingPageOrderIn(BaseModel):
     phone: str = Field(..., min_length=9, max_length=20, description="Số điện thoại người nhận")
     address: str = Field(..., min_length=5, max_length=300, description="Địa chỉ giao hàng chi tiết")
     city: str = Field(..., min_length=2, max_length=100, description="Tỉnh / Thành phố")
-    # Hỗ trợ cả đặt 1 món truyền thống (sku + quantity) hoặc giỏ Checkout nhiều món (items)
+    # Hỗ trợ đặt 1 món (sku + quantity) hoặc giỏ nhiều món (items)
     sku: Optional[str] = Field(None, description="Mã sản phẩm đặt mua (nếu đặt 1 món)")
     quantity: int = Field(default=1, ge=1, le=50, description="Số lượng (nếu đặt 1 món)")
     unit_price: Optional[float] = Field(default=None, description="Đơn giá (Backend sẽ tự tra lại theo Catalog chuẩn)")

@@ -1,15 +1,3 @@
-"""
-VietShip Partner Sync Service
-=============================
-Đồng bộ đơn hàng đủ điều kiện ('processing') từ Tầng Silver sang hệ thống
-kho vận đối tác VietShip (Mock Server tại port 8001):
-1. Đọc chi tiết đơn hàng + danh sách `order_items` từ PostgreSQL.
-2. Gửi HTTP POST tới `VIETSHIP_API_URL` kèm header `X-Idempotency-Key`.
-3. Lưu kết quả (cả thành công lẫn lỗi) vào bảng `sync_audit_logs` và cập nhật
-   `vietship_order_id`, `tracking_code`, trạng thái `pushed_to_vietship` vào bảng `orders`.
-4. Nếu VietShip chưa bật / quá thời gian chờ, không ném ngoại lệ làm mất đơn ở Tầng Silver;
-   đơn vẫn giữ nguyên trạng thái `processing` để Worker/Admin đối soát & đẩy lại.
-"""
 import json
 import urllib.request
 import urllib.error
@@ -19,10 +7,7 @@ from app.core.database import get_db
 
 
 def push_order_to_vietship(order_code: str) -> Dict[str, Any]:
-    """
-    Đẩy đơn hàng đã chuẩn hóa (theo `order_code`) sang VietShip API
-    và ghi nhận lịch sử vào bảng `sync_audit_logs`.
-    """
+    """Đẩy đơn hàng đã chuẩn hóa (theo `order_code`) sang VietShip API"""
     with get_db() as cur:
         cur.execute(
             """
@@ -39,7 +24,7 @@ def push_order_to_vietship(order_code: str) -> Dict[str, Any]:
         if not order:
             return {"success": False, "error": f"Không tìm thấy đơn hàng {order_code}"}
 
-        # Nếu đơn đã đẩy thành công trước đó -> Trả về kết quả cũ ngay (Idempotent)
+        # Trả về kết quả cũ nếu đơn đã đẩy thành công (idempotent)
         if order["status"] == "pushed_to_vietship" and order.get("vietship_order_id"):
             return {
                 "success": True,
@@ -48,7 +33,7 @@ def push_order_to_vietship(order_code: str) -> Dict[str, Any]:
                 "tracking_code": order["tracking_code"],
             }
 
-        # Chặn đẩy nhầm đơn 'draft' hoặc 'cancelled' sang đối tác kho vận VietShip
+        # Chặn đẩy đơn draft hoặc cancelled sang VietShip
         if order["status"] != "processing":
             return {
                 "success": False,
@@ -119,7 +104,7 @@ def push_order_to_vietship(order_code: str) -> Dict[str, Any]:
         http_status = 503
         resp_data = {"error": f"VietShip server chưa kết nối ({exc})"}
 
-    # Ghi nhật ký đồng bộ vào sync_audit_logs & cập nhật trạng thái đơn hàng
+    # Ghi audit log và cập nhật trạng thái đơn hàng
     with get_db() as cur:
         cur.execute(
             """

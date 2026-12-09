@@ -33,14 +33,8 @@ MOCK_FACEBOOK_PROFILES: Dict[str, Dict[str, str]] = {
 }
 
 def fetch_facebook_user_profile(psid: str) -> Dict[str, Optional[str]]:
-    """
-    Lấy thông tin công khai của người dùng nhắn tin qua Facebook Messenger.
-    Mô phỏng kiến trúc từ ChatbotX (integrations/messenger/src/apis/user.ts).
-    
-    Returns:
-        dict: {"name": str, "avatar": str, "psid": str}
-    """
-    # 1. Nếu có token cấu hình thật, gọi Meta Graph API
+    """Lấy thông tin công khai của người dùng nhắn tin qua Facebook Messenger."""
+    # Nếu có token cấu hình thật, gọi Meta Graph API
     if FB_PAGE_ACCESS_TOKEN and not psid.startswith("PSID_MOCK"):
         try:
             url = f"https://graph.facebook.com/{FB_GRAPH_VERSION}/{psid}"
@@ -68,7 +62,7 @@ def fetch_facebook_user_profile(psid: str) -> Dict[str, Optional[str]]:
         except Exception as e:
             print(f"[FacebookService] Gọi Graph API thất bại cho {psid}: {e}")
 
-    # 2. Dự phòng (Fallback / Mock cho môi trường đồ án & kiểm thử)
+    # Dự phòng (Fallback / Mock cho môi trường đồ án & kiểm thử)
     if psid in MOCK_FACEBOOK_PROFILES:
         profile = MOCK_FACEBOOK_PROFILES[psid]
         return {
@@ -77,7 +71,7 @@ def fetch_facebook_user_profile(psid: str) -> Dict[str, Optional[str]]:
             "psid": psid
         }
 
-    # 3. Mặc định sinh tên theo mã PSID
+    # Mặc định sinh tên theo mã PSID
     short_id = psid[-6:] if len(psid) >= 6 else psid
     return {
         "name": f"Khách Facebook ({short_id})",
@@ -86,9 +80,6 @@ def fetch_facebook_user_profile(psid: str) -> Dict[str, Optional[str]]:
     }
 
 def get_meta_business_inbox_url(psid: str, page_id: Optional[str] = None) -> str:
-    """
-    Tạo đường dẫn mở cuộc trò chuyện trực tiếp trong Meta Business Suite Inbox.
-    Mô phỏng từ ChatbotX (integrations/messenger/src/apis/user-inbox-link.ts).
-    """
+    """Tạo đường dẫn mở cuộc trò chuyện trực tiếp trong Meta Business Suite Inbox."""
     target_page = page_id or FB_PAGE_ID
     return f"https://business.facebook.com/latest/inbox/messenger?asset_id={target_page}&selected_item_id={psid}"

@@ -3,7 +3,7 @@ import threading
 import pika
 from app.core.config import settings
 
-# Kết nối Publisher dùng chung (Persistent Publisher Connection & Channel)
+# Persistent RabbitMQ publisher connection & channel
 _publisher_conn: pika.BlockingConnection | None = None
 _publisher_ch = None
 _publisher_lock = threading.Lock()
@@ -21,10 +21,7 @@ def get_rabbitmq_connection():
 
 
 def get_publisher_channel():
-    """
-    Lấy Channel gửi tin nhắn đang mở sẵn (Persistent Channel).
-    Nếu chưa mở hoặc bị đứt kết nối tạm thời thì tự động kết nối lại.
-    """
+    """Lấy Channel gửi tin nhắn đang mở sẵn (Persistent Channel)."""
     global _publisher_conn, _publisher_ch
     if _publisher_conn is None or _publisher_conn.is_closed:
         _publisher_conn = get_rabbitmq_connection()
@@ -35,18 +32,11 @@ def get_publisher_channel():
 
 
 def init_rabbitmq_topology():
-    """
-    Khởi tạo kiến trúc hàng đợi RabbitMQ chuẩn Event-Driven:
-    1. Dead Letter Exchange (orders.dlx) & Dead Letter Queue (orders.dlq.queue):
-       Hứng toàn bộ các gói tin bị lỗi sau khi Worker từ chối (NACK requeue=False),
-       bảo đảm 100% không bao giờ bị rơi rớt (drop) tin nhắn lỗi.
-    2. Main Exchange (orders.exchange) & Main Queue (orders.inbound.queue):
-       Được gắn tham số 'x-dead-letter-exchange': 'orders.dlx'.
-    """
+    """Khởi tạo kiến trúc hàng đợi RabbitMQ chuẩn Event-Driven"""
     conn = get_rabbitmq_connection()
     ch = conn.channel()
 
-    # 1. Xây trạm lỗi Dead Letter Exchange (DLX) & Dead Letter Queue (DLQ)
+    # Xây trạm lỗi Dead Letter Exchange (DLX) & Dead Letter Queue (DLQ)
     ch.exchange_declare(
         exchange=settings.DLX_EXCHANGE_NAME,
         exchange_type="topic",
@@ -62,14 +52,14 @@ def init_rabbitmq_topology():
         routing_key="order.#"
     )
 
-    # 2. Xây trạm phân loại hàng chính
+    # Xây trạm phân loại hàng chính
     ch.exchange_declare(
         exchange=settings.EXCHANGE_NAME,
         exchange_type="topic",
         durable=True
     )
 
-    # 3. Tạo Hòm thư chính bền vững (durable) có gắn Dead Letter Exchange -> Trạm lỗi
+    # Tạo queue chính bền vững gắn Dead Letter Exchange
     queue_args = {
         "x-dead-letter-exchange": settings.DLX_EXCHANGE_NAME
     }
@@ -80,8 +70,7 @@ def init_rabbitmq_topology():
             arguments=queue_args
         )
     except pika.exceptions.ChannelClosedByBroker as err:
-        # Nếu queue cũ đã tồn tại từ trước mà chưa có x-dead-letter-exchange (mã lỗi 406 PRECONDITION_FAILED),
-        # tự động nâng cấp lại queue để gắn DLX
+        # Khai báo lại nếu queue cũ thiếu x-dead-letter-exchange (406)
         if err.reply_code == 406:
             ch = conn.channel()
             ch.queue_delete(queue=settings.QUEUE_NAME, if_empty=True)
@@ -93,7 +82,7 @@ def init_rabbitmq_topology():
         else:
             raise
 
-    # 4. Nối Main Queue với Main Exchange theo routing pattern order.#
+    # Nối Main Queue với Main Exchange theo routing pattern order.#
     ch.queue_bind(
         queue=settings.QUEUE_NAME,
         exchange=settings.EXCHANGE_NAME,
@@ -108,10 +97,7 @@ def init_rabbitmq_topology():
 
 
 def publish_order_event(routing_key: str, message_dict: dict) -> bool:
-    """
-    Publish thông điệp đơn hàng vào RabbitMQ Exchange qua kết nối đang mở sẵn
-    (Persistent Publisher Channel), giảm thời gian gửi từ ~100ms xuống <2ms.
-    """
+    """Publish thông điệp đơn hàng vào RabbitMQ Exchange qua kết nối đang mở sẵn"""
     global _publisher_conn, _publisher_ch
     body = json.dumps(message_dict, ensure_ascii=False).encode("utf-8")
     properties = pika.BasicProperties(
@@ -129,7 +115,7 @@ def publish_order_event(routing_key: str, message_dict: dict) -> bool:
                 properties=properties
             )
         except Exception:
-            # Nếu kết nối cũ bị đứt bất ngờ, tự động làm mới kết nối và gửi lại ngay
+            # Tự mở lại kết nối nếu bị ngắt đột ngột
             _publisher_conn = None
             _publisher_ch = None
             ch = get_publisher_channel()
@@ -144,12 +130,7 @@ def publish_order_event(routing_key: str, message_dict: dict) -> bool:
 
 
 def replay_dlq_messages() -> dict:
-    """
-    Tiện ích Phục hồi hàng loạt (Batch Replay):
-    Đẩy toàn bộ các gói tin đang nằm trong kho lỗi (orders.dlq.queue)
-    quay trở lại băng chuyền chính (orders.exchange -> orders.inbound.queue)
-    sau khi sự cố Database/Hạ tầng đã được khắc phục.
-    """
+    """Tiện ích Phục hồi hàng loạt (Batch Replay)"""
     conn = get_rabbitmq_connection()
     ch = conn.channel()
 
@@ -184,7 +165,7 @@ def replay_dlq_messages() -> dict:
             body=body,
             properties=properties
         )
-        # Xác nhận xóa gói tin khỏi DLQ sau khi đã chuyển về Main Queue an toàn
+        # Xóa khỏi DLQ sau khi đẩy lại queue chính
         ch.basic_ack(delivery_tag=method_frame.delivery_tag)
         replayed_count += 1
 

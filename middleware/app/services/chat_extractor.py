@@ -1,13 +1,3 @@
-"""
-Module Trích xuất Thông tin Đơn hàng từ Tin nhắn Chat (Task 2.3)
-==============================================================
-Chịu trách nhiệm bóc tách tự động:
-1. Số điện thoại (Regex 10 số đầu mạng VN: 03x, 05x, 07x, 08x, 09x, hỗ trợ cả dấu chấm, gạch ngang, khoảng trắng)
-2. Địa chỉ nhận hàng & Tỉnh / Thành phố
-3. Sản phẩm gợi ý (SKU, Màu sắc, Kích cỡ, Số lượng, Đơn giá)
-
-Mô hình: Trợ lý bóc tách thông minh (Pre-fill Draft Order) phục vụ duyệt đơn bán tự động (Human-in-the-loop).
-"""
 import re
 from typing import Dict, Any, List, Optional, Tuple
 from app.core.catalog import (
@@ -17,7 +7,7 @@ from app.core.catalog import (
     SIZES,
 )
 
-# Danh sách từ điển 34 tỉnh/thành phố sau sáp nhập (Nghị quyết 202/2025/QH15)
+# Danh mục 34 tỉnh/thành phố Việt Nam sau sáp nhập
 PROVINCES = [
     # 6 Thành phố trực thuộc Trung ương
     ("Hà Nội", ["hà nội", "ha noi", "hn"]),
@@ -60,17 +50,11 @@ PROVINCES = [
 
 
 def extract_phone(text: str) -> Optional[str]:
-    """
-    Bóc tách và chuẩn hóa Số điện thoại di động Việt Nam.
-    Hỗ trợ các định dạng:
-    - 0905111222
-    - 0905.111.222 / 0905-111-222 / 0905 111 222
-    - +84905111222 / 84905111222
-    """
+    """Bóc tách và chuẩn hóa Số điện thoại di động Việt Nam."""
     if not text:
         return None
 
-    # Pattern bao quát các biến thể dấu cách, chấm, gạch (kể cả khoảng trắng sau +84)
+    # Bắt các biến thể SĐT VN (+84 / 84 / 0 kèm dấu cách, chấm, gạch)
     pattern = r"(?:(?:\+84|84|0)[\s.-]?[35789])(?:[\s.-]?\d){8}\b"
     matches = re.findall(pattern, text)
 
@@ -106,11 +90,7 @@ def extract_city(address_text: str) -> Optional[str]:
 
 
 def extract_address(text: str, detected_phone: Optional[str] = None) -> Tuple[Optional[str], Optional[str]]:
-    """
-    Bóc tách Địa chỉ nhận hàng và Tỉnh/Thành phố.
-    Quét đoạn văn bản sau các tiền tố thông dụng: 'đ/c', 'đc', 'địa chỉ', 'ship đến', 'ship về', 'về'...
-    Hỗ trợ cả tên toà nhà, chung cư (HH2A, CT1, P302,...) và từ đệm không dấu 'nhe'.
-    """
+    """Bóc tách Địa chỉ nhận hàng và Tỉnh/Thành phố."""
     if not text:
         return None, None
 
@@ -181,7 +161,7 @@ def _extract_size_from_clause(clause_lower: str, default_size: str = "L") -> str
     """Bóc tách size chuẩn S, M, L, XL, XXL từ mệnh đề"""
     size_match = re.search(r"\b(?:size|sz|cỡ|co)?\s*(xxl|2xl|xl|s|m|l)\b", clause_lower)
     if size_match:
-        # Ưu tiên bắt trường hợp có chữ 'size/sz' đứng trước hoặc đứng độc lập cuối mệnh đề
+        # Ưu tiên bắt size sau từ khóa 'size/sz' hoặc cuối mệnh đề
         explicit = re.search(r"\b(?:size|sz|cỡ|co)\s*(xxl|2xl|xl|s|m|l)\b", clause_lower)
         raw_sz = (explicit.group(1) if explicit else size_match.group(1)).upper()
         if raw_sz == "2XL":
@@ -193,7 +173,7 @@ def _extract_size_from_clause(clause_lower: str, default_size: str = "L") -> str
 
 def _extract_quantity_from_clause(clause_lower: str) -> int:
     """Bóc tách số lượng sản phẩm trong 1 mệnh đề"""
-    # Loại bỏ tạm phần size/sđt/địa chỉ để không bắt nhầm số nhà hoặc mã áo (8, 0, 97, 98) làm số lượng
+    # Xóa tạm size/sđt/địa chỉ để tránh bắt nhầm số nhà hoặc mã áo
     cleaned = re.sub(r"\b(?:size|sz|cỡ|co)\s*(?:xxl|2xl|xl|s|m|l|30|31|32)\b", "", clause_lower)
     cleaned = re.sub(r"(?:(?:\+84|84|0)[35789])(?:[\s.-]?\d){8}\b", "", cleaned)
 
@@ -211,7 +191,7 @@ def _extract_quantity_from_clause(clause_lower: str) -> int:
     if qty_action:
         return max(1, int(qty_action.group(1)))
 
-    # Bắt số lượng đứng ngay đầu mệnh đề (VD: "2 Walker Core Hoodie size XL")
+    # Bắt số lượng đứng đầu mệnh đề (VD: "2 Walker Core Hoodie")
     leading_qty = re.match(r"^\s*(\d{1,2})\s+(?!(?:size|sz|sđt|sdt)\b)[a-zA-ZÀ-ỹ\"]", cleaned)
     if leading_qty:
         val = int(leading_qty.group(1))
@@ -249,7 +229,7 @@ def _extract_single_clause_item(clause: str) -> Optional[Dict[str, Any]]:
     quantity = _extract_quantity_from_clause(clause_lower)
     size = _extract_size_from_clause(clause_lower, default_size="L")
 
-    # 1. Kiểm tra nếu khách gõ trực tiếp mã SKU hoặc mã dòng Alan Walker (VD: AW-HOOD-WCH-XL hoặc AW-HOOD-WCH)
+    # Khớp trực tiếp mã SKU hoặc mã dòng AW-...
     sku_direct = re.search(r"\b(AW-[A-Z0-9]+-[A-Z0-9]+(?:-(?:XXL|XL|S|M|L))?)\b", clause.upper())
     if sku_direct:
         raw_code = sku_direct.group(1)
@@ -259,7 +239,7 @@ def _extract_single_clause_item(clause: str) -> Optional[Dict[str, Any]]:
         if full_sku in PRODUCT_CATALOG:
             return _build_item(full_sku, quantity)
 
-    # 2. So khớp từ khóa của 58 mẫu áo Alan Walker Store (ưu tiên cụm từ khóa dài & cụ thể nhất)
+    # So khớp từ khóa của 58 mẫu áo (ưu tiên cụm dài nhất)
     best_base = None
     best_kw_len = 0
     for base in BASE_PRODUCTS:
@@ -272,13 +252,13 @@ def _extract_single_clause_item(clause: str) -> Optional[Dict[str, Any]]:
     if best_base:
         return _build_item(f"{best_base['code']}-{size}", quantity)
 
-    # 3. So khớp theo 4 nhóm áo Alan Walker chung (hoodie, longsleeve, jacket, shirt/jersey/tee)
+    # So khớp theo 4 nhóm áo chung (hoodie, longsleeve, jacket, shirt)
     for cat_key, kw_list in CATEGORY_KEYWORDS_MAP:
         if any(re.search(r"\b" + re.escape(k) + r"\b", clause_lower) for k in kw_list):
             base_code = DEFAULT_MODEL_BY_CATEGORY[cat_key]
             return _build_item(f"{base_code}-{size}", quantity)
 
-    # 4. Nếu khách chỉ nói chung chung "áo" mà không nêu dòng cụ thể -> Gợi ý mẫu áo Alan Walker mặc định theo đúng size
+    # Nếu chỉ nói chung "áo" -> gợi ý mẫu mặc định theo đúng size
     if any(re.search(r"\b" + re.escape(k) + r"\b", clause_lower) for k in ["áo", "ao"]):
         return _build_item(f"{DEFAULT_MODEL_BY_CATEGORY['shirt']}-{size}", quantity)
 
@@ -286,11 +266,7 @@ def _extract_single_clause_item(clause: str) -> Optional[Dict[str, Any]]:
 
 
 def extract_items(text: str) -> List[Dict[str, Any]]:
-    """
-    Bóc tách danh sách sản phẩm (hỗ trợ nhiều mặt hàng trong 1 câu chat),
-    phân biệt đủ 4 dòng Alan Walker (shirt, hoodie, longsleeve, jacket) + 5 size S..XXL,
-    và tự động chặn câu phủ định / hủy đơn.
-    """
+    """Bóc tách danh sách sản phẩm (hỗ trợ nhiều mặt hàng trong 1 câu chat),"""
     if not text or is_cancel_or_negative_intent(text):
         return []
 
@@ -326,14 +302,11 @@ def _empty_result(intent: str, note: str) -> Dict[str, Any]:
 
 
 def extract_order_from_text(text: str) -> Dict[str, Any]:
-    """
-    Hàm tổng hợp chính (Main Facade):
-    Tiếp nhận văn bản câu chat và bóc tách toàn bộ thông tin Đơn nháp.
-    """
+    """Hàm tổng hợp chính (Main Facade)"""
     if not text:
         return _empty_result("empty", "Tin nhắn rỗng")
 
-    # Nếu khách nhắn hủy đơn / không mua nữa -> Tuyệt đối không sinh đơn nháp
+    # Chặn câu hủy đơn hoặc từ chối mua hàng
     if is_cancel_or_negative_intent(text):
         return _empty_result("cancel", "Khách báo hủy hoặc từ chối mua hàng")
 

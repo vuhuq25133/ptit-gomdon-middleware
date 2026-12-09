@@ -1,15 +1,3 @@
-"""
-Async Order Consumer (RabbitMQ Worker Dispatcher)
-==================================================
-Tiến trình ngầm (Worker) tiêu thụ thông điệp từ hàng đợi 'orders.inbound.queue'.
-Hoạt động như một Bộ điều phối (Dispatcher / Router) độc lập:
-- Tiếp nhận message từ RabbitMQ.
-- Phân luồng sang Handler tương ứng theo `source_channel`:
-    + 'landing_page' -> handle_landing_page_order
-    + 'facebook'     -> handle_facebook_message
-    + 'zalo'         -> handle_zalo_message (khi tích hợp)
-- Quản lý cơ chế xác nhận (ACK/NACK) và cập nhật trạng thái lỗi ở tầng Bronze.
-"""
 import json
 import sys
 import time
@@ -39,7 +27,7 @@ CHANNEL_HANDLERS = {
     "tiktok": handle_marketplace_order,
 }
 
-# Cấu hình Retry theo cấp số nhân (Exponential Backoff: 2^0=1s, 2^1=2s, 2^2=4s)
+# Retry Exponential Backoff: 1s -> 2s -> 4s
 RETRY_DELAYS = [1, 2, 4]
 
 
@@ -55,14 +43,7 @@ def _sleep_preserving_heartbeat(ch, seconds: float):
 
 
 def process_order_message(ch, method, properties, body):
-    """
-    Callback xử lý message từ RabbitMQ và phân phối tới Handler tương ứng.
-    Tích hợp cơ chế:
-    1. Retry Exponential Backoff (1s -> 2s -> 4s) cho các lỗi tạm thời (DB nghẽn, mạng chập chờn).
-    2. Chống sập Worker (Safe Bronze Status Update) khi Database mất kết nối hoàn toàn.
-    3. Tự động đẩy vào Dead Letter Queue (orders.dlq.queue) qua basic_nack(requeue=False)
-       sau khi đã thử lại hết số lần quy định.
-    """
+    """Callback xử lý message từ RabbitMQ và phân phối tới Handler tương ứng."""
     raw_order_id = None
     source_order_id = None
     try:
@@ -89,25 +70,25 @@ def process_order_message(ch, method, properties, body):
                         )
                         _sleep_preserving_heartbeat(ch, delay)
                     else:
-                        # Đã hết toàn bộ số lần thử lại (1s -> 2s -> 4s), ném lỗi ra ngoài để chuyển vào DLQ
+                        # Hết số lần retry -> đẩy lỗi sang DLQ
                         raise handler_err
         else:
-            # Kênh chưa đăng ký trong CHANNEL_HANDLERS -> Ném lỗi để đẩy vào DLQ, tuyệt đối không ACK làm mất đơn!
+            # Kênh chưa hỗ trợ -> ném lỗi đẩy vào DLQ
             raise ValueError(f"Kênh chưa được hỗ trợ trong CHANNEL_HANDLERS: {source_channel}")
 
-        # Xác nhận tin nhắn đã xử lý thành công (ACK) để RabbitMQ xóa khỏi hàng đợi chính
+        # ACK message khi xử lý thành công
         ch.basic_ack(delivery_tag=method.delivery_tag)
 
     except Exception as e:
         print(f"[-] [WORKER LOI NGHIEM TRONG -> CHUYEN VAO DLQ ({settings.DLQ_QUEUE_NAME})]: {str(e)}")
-        # Cập nhật trạng thái lỗi ở tầng Bronze (Bọc try-except riêng để tránh sập Worker khi DB chết hẳn)
+        # Đánh dấu Bronze failed (bọc try-except tránh sập Worker)
         if raw_order_id:
             try:
                 update_bronze_status(raw_order_id, "failed", error_message=str(e))
             except Exception as db_err:
                 print(f"[!] [CANH BAO] Khong the cap nhat trang thai Bronze do DB dang mat ket noi: {db_err}")
 
-        # NACK (requeue=False): Kích hoạt x-dead-letter-exchange đẩy gói tin sang kho an toàn orders.dlq.queue
+        # NACK (requeue=False) để RabbitMQ chuyển vào DLQ
         ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 
@@ -126,7 +107,7 @@ def start_worker():
     conn = get_rabbitmq_connection()
     ch = conn.channel()
 
-    # Giới hạn mỗi lần worker chỉ nhận 1 message để xử lý tuần tự chuẩn xác
+    # Nhận tuần tự 1 message mỗi lần (prefetch_count=1)
     ch.basic_qos(prefetch_count=1)
 
     ch.basic_consume(

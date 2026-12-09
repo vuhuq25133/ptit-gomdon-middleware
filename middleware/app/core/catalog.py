@@ -1,23 +1,10 @@
-"""
-Alan Walker Official Store Catalog & SKU Mapping Engine
-=======================================================
-Danh mục 58 mẫu áo từ store.alanwalker.com thuộc 4 phân loại:
-- shirt (T-Shirts & Jerseys): 28 mẫu
-- hoodie (Hoodies & Zip Hoodies): 23 mẫu
-- longsleeve (Áo dài tay): 4 mẫu
-- jacket (Áo khoác Windbreaker / Stage Jacket): 3 mẫu
-
-Mỗi mẫu có 5 kích cỡ chuẩn: S, M, L, XL, XXL (Tổng cộng: 58 x 5 = 290 mã SKU chuẩn).
-"""
 from typing import Dict, Any, List, Optional
 
 SIZES = ["S", "M", "L", "XL", "XXL"]
 
 # 58 Mẫu áo gốc bóc tách từ 15 ảnh chụp store.alanwalker.com
 BASE_PRODUCTS: List[Dict[str, Any]] = [
-    # =========================================================================
-    # 1. NHÓM SHIRT (T-Shirts & Jerseys - 28 mẫu)
-    # =========================================================================
+    # NHÓM SHIRT (T-Shirts & Jerseys - 28 mẫu)
     {"code": "AW-SHIRT-WUTJ", "name": "Walkers United Team Jersey", "category": "shirt", "price": 636000.0,
      "keywords": ["walkers united team jersey", "walkers united", "team jersey", "united jersey"]},
     {"code": "AW-SHIRT-FPT", "name": "Faded Play T-shirt", "category": "shirt", "price": 331000.0,
@@ -75,9 +62,7 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
     {"code": "AW-SHIRT-98RJ", "name": "98' Replica Jersey", "category": "shirt", "price": 1165000.0,
      "keywords": ["98 replica jersey", "98' replica jersey", "replica jersey"]},
 
-    # =========================================================================
-    # 2. NHÓM HOODIE (Hoodies & Zip Hoodies - 23 mẫu)
-    # =========================================================================
+    # NHÓM HOODIE (Hoodies & Zip Hoodies - 23 mẫu)
     {"code": "AW-HOOD-UPHBK", "name": "Unity Patch Hoodie / Black", "category": "hoodie", "price": 1033000.0,
      "keywords": ["unity patch hoodie black", "unity patch black", "unity patch den"]},
     {"code": "AW-HOOD-UPHBL", "name": "Unity Patch Hoodie / Blue", "category": "hoodie", "price": 1033000.0,
@@ -125,9 +110,7 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
     {"code": "AW-HOOD-WOWSH", "name": "World Of Walker Skyline Hoodie", "category": "hoodie", "price": 847000.0,
      "keywords": ["world of walker skyline hoodie", "skyline hoodie"]},
 
-    # =========================================================================
-    # 3. NHÓM LONGSLEEVE (Áo dài tay - 4 mẫu)
-    # =========================================================================
+    # NHÓM LONGSLEEVE (Áo dài tay - 4 mẫu)
     {"code": "AW-LS-WRLL", "name": "WRL Logo Longsleeve", "category": "longsleeve", "price": 636000.0,
      "keywords": ["wrl logo longsleeve", "wrl longsleeve"]},
     {"code": "AW-LS-FGL", "name": "Faded Grafitti Longsleeve", "category": "longsleeve", "price": 662000.0,
@@ -137,9 +120,7 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
     {"code": "AW-LS-PD8L", "name": "Prophecy Disc VIII Longsleeve", "category": "longsleeve", "price": 662000.0,
      "keywords": ["prophecy disc viii longsleeve", "prophecy longsleeve"]},
 
-    # =========================================================================
-    # 4. NHÓM JACKET (Áo khoác Jacket - 3 mẫu)
-    # =========================================================================
+    # NHÓM JACKET (Áo khoác Jacket - 3 mẫu)
     {"code": "AW-JKT-CLV1", "name": "Core LV1 Windbreaker", "category": "jacket", "price": 1165000.0,
      "keywords": ["core lv1 windbreaker", "windbreaker", "core lv1", "ao gio"]},
     {"code": "AW-JKT-TLSJ", "name": "The Legendary Sandstone Jacket", "category": "jacket", "price": 5134000.0,
@@ -148,12 +129,12 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
      "keywords": ["alan walker f1 stage jacket", "f1 stage jacket", "stage jacket", "f1 jacket"]},
 ]
 
-# Mẫu đại diện mặc định cho từng phân loại khi khách chỉ nói chung chung (VD: "cho 1 áo hoodie size L")
+# Mẫu mặc định cho từng loại áo khi khách không nêu mẫu cụ thể
 DEFAULT_MODEL_BY_CATEGORY = {
-    "shirt": "AW-SHIRT-SLT",       # Snake Logo Tee (120.000đ)
-    "hoodie": "AW-HOOD-WWLH",      # Walkerworld Logo Hoodie (250.000đ)
-    "longsleeve": "AW-LS-WRLL",    # WRL Logo Longsleeve (636.000đ)
-    "jacket": "AW-JKT-CLV1",       # Core LV1 Windbreaker (1.165.000đ)
+    "shirt": "AW-SHIRT-SLT",  # Snake Logo Tee (120.000đ)
+    "hoodie": "AW-HOOD-WWLH",  # Walkerworld Logo Hoodie (250.000đ)
+    "longsleeve": "AW-LS-WRLL",  # WRL Logo Longsleeve (636.000đ)
+    "jacket": "AW-JKT-CLV1",  # Core LV1 Windbreaker (1.165.000đ)
 }
 
 
@@ -225,4 +206,3 @@ def get_catalog_summary() -> Dict[str, Any]:
         "total_base_products": len(BASE_PRODUCTS),
         "total_skus": len(all_skus),
     }
-

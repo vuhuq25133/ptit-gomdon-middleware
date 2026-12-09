@@ -54,7 +54,7 @@ def create_order(
     payload: CreateOrderPayload,
     idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key")
 ):
-    # 1. Kiểm tra chống đẩy trùng đơn (Idempotency): Trả về đúng mã đơn cũ nếu gọi lại
+    # Idempotent: trả về mã đơn cũ nếu trùng X-Idempotency-Key
     if idempotency_key:
         if idempotency_key in SEEN_IDEMPOTENCY_KEYS:
             cached = SEEN_IDEMPOTENCY_KEYS[idempotency_key]
@@ -66,7 +66,7 @@ def create_order(
                 "created_at": cached["created_at"]
             }
 
-    # 2. Tạo đơn mới trên VietShip (sinh mã theo thời gian + ngẫu nhiên chống trùng sau restart)
+    # Sinh mã đơn mới theo thời gian + ngẫu nhiên (chống trùng sau restart)
     now = datetime.now()
     vietship_order_id = f"VS_{now.strftime('%y%m%d%H%M%S')}_{secrets.token_hex(2).upper()}"
     tracking_code = f"VNPOST_{vietship_order_id}"

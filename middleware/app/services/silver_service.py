@@ -13,14 +13,7 @@ def normalize_or_isolate_phone(
     external_ref: Optional[str] = None,
     full_name: Optional[str] = None
 ) -> str:
-    """
-    Chuẩn hóa SĐT về 10 số chuẩn Việt Nam để khử trùng ('Một khách - Một hồ sơ').
-    Nếu SĐT từ Sàn TMĐT (Shopee/TikTok) bị che dấu '*' (VD: '090****123', '******89')
-    hoặc không phải SĐT thật -> Băm SHA-1 tổ hợp (external_ref + full_name + raw_phone) để:
-      1. Phân biệt rõ nguồn sàn (SP / TT) và không bao giờ đụng độ ngẫu nhiên giữa 2 người
-         (kể cả khi dữ liệu test copy-paste trùng SĐT che và trùng buyer_user_id nhưng khác tên).
-      2. Cùng 1 khách hàng trên sàn đó mua lại lần 2 (hoặc khi retry đơn) vẫn ra đúng 1 mã cố định (Idempotent).
-    """
+    """Chuẩn hóa SĐT về 10 số chuẩn Việt Nam để khử trùng ('Một khách - Một hồ sơ')."""
     raw = (phone or "").strip()
     if "*" not in raw:
         clean_vn = extract_phone(raw)
@@ -40,25 +33,20 @@ def normalize_or_isolate_phone(
     seed = f"{ref_clean}|{name_clean}|{raw}"
     hash_hex = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:9].upper()
 
-    # Giữ 3 số cuối của SĐT bị che (nếu có) để nhân viên dễ đối chiếu bằng mắt, tổng độ dài <= 20 ký tự
+    # Giữ 3 số cuối SĐT bị che kèm hash ngắn (tổng <= 20 ký tự)
     digits_tail = re.sub(r"\D", "", raw)[-3:] or "000"
     return f"{ch_tag}*{digits_tail}#{hash_hex}"[:20]
 
 
 def resolve_standard_sku(source_channel: str, source_sku: str, cur=None) -> str:
-    """
-    Quy tắc nghiệp vụ #2: 'Một sản phẩm - Một mã SKU chuẩn duy nhất'.
-    1. Tra bảng `sku_mappings` theo cặp (source_channel, source_sku).
-    2. Nếu chưa khai báo trong DB, tự động bóc tiền tố sàn (SP_, TT_, SHOPEE_, TIKTOK_)
-       và chuẩn hóa dấu '_' -> '-' để đối chiếu với PRODUCT_CATALOG.
-    """
+    """Quy tắc nghiệp vụ #2: 'Một sản phẩm - Một mã SKU chuẩn duy nhất'."""
     raw_sku = (source_sku or "").strip()
     if not raw_sku:
         return "AW-HOOD-WWLH-L"
 
     channel_clean = (source_channel or "landing_page").strip().lower()
 
-    # 1. Tra cứu trong bảng sku_mappings (nếu DB đang kết nối)
+    # Tra cứu trong bảng sku_mappings (nếu DB đang kết nối)
     def _lookup_db(db_cur) -> Optional[str]:
         db_cur.execute(
             """
@@ -86,7 +74,7 @@ def resolve_standard_sku(source_channel: str, source_sku: str, cur=None) -> str:
         # Fallback về chuẩn hóa trên bộ nhớ nếu chạy test không bật DB
         pass
 
-    # 2. Chuẩn hóa tiền tố sàn (SP_, TT_, SHOPEE_, TIKTOK_) trên bộ nhớ
+    # Chuẩn hóa tiền tố sàn (SP_, TT_, SHOPEE_, TIKTOK_) trên bộ nhớ
     upper_sku = raw_sku.upper().replace("_", "-")
     for prefix in ("SHOPEE-", "TIKTOK-", "SP-", "TT-"):
         if upper_sku.startswith(prefix):
@@ -107,11 +95,7 @@ def get_or_create_customer(
     city: str,
     external_ref: Optional[str] = None
 ) -> int:
-    """
-    Quy tắc nghiệp vụ: 'Một khách hàng - Một hồ sơ duy nhất' (Dedup theo SĐT).
-    - Nếu SĐT thật 10 số đã có trong DB: Cập nhật địa chỉ mới nhất.
-    - Nếu SĐT bị sàn Shopee/TikTok che ('090****123'): Tách riêng theo external_ref để không gộp nhầm khách.
-    """
+    """Quy tắc nghiệp vụ: 'Một khách hàng - Một hồ sơ duy nhất' (Dedup theo SĐT)."""
     safe_phone = normalize_or_isolate_phone(phone, external_ref=external_ref, full_name=full_name)
 
     with get_db() as cur:
@@ -119,13 +103,13 @@ def get_or_create_customer(
         existing = cur.fetchone()
 
         if existing:
-            # Khách quen: Chỉ cập nhật địa chỉ/tên mới nếu hợp lệ (không ghi đè bằng "Chưa rõ" hoặc tên tạm)
+            # Khách quen: chỉ cập nhật tên/địa chỉ mới khi hợp lệ
             valid_name = full_name if (full_name and "Khách " not in full_name) else None
             valid_addr = address if (address and "Chưa rõ" not in address) else None
             valid_city = city if (city and "Chưa rõ" not in city) else None
             cur.execute(
                 """
-                UPDATE customers 
+                UPDATE customers
                 SET full_name = COALESCE(%s, full_name),
                     shipping_address = COALESCE(%s, shipping_address),
                     shipping_city = COALESCE(%s, shipping_city),
@@ -150,27 +134,20 @@ def get_or_create_customer(
             return new_cust["id"]
 
 def link_customer_identity(customer_id: int, channel: str, identity_value: str) -> None:
-    """
-    Ánh xạ tài khoản mạng xã hội (PSID Facebook, User ID Zalo) với customer_iad.
-    Bảo đảm quy tắc: 'Một khách hàng - Nhiều định danh đa kênh'.
-    """
+    """Ánh xạ tài khoản mạng xã hội (PSID Facebook, User ID Zalo) với customer_iad."""
     with get_db() as cur:
         cur.execute(
             """
             INSERT INTO customer_identities (customer_id, channel, identity_value)
             VALUES (%s, %s, %s)
-            ON CONFLICT (channel, identity_value) 
+            ON CONFLICT (channel, identity_value)
             DO UPDATE SET customer_id = EXCLUDED.customer_id;
             """,
             (customer_id, channel, identity_value)
         )
 
 def get_customer_id_by_identity(channel: str, identity_value: str) -> Optional[int]:
-    """
-    Tra cứu customer_id đang gắn với khung hội thoại (channel, identity_value).
-    Ưu tiên `conversations.customer_id` (khớp 100% với Cột 3 trên Web Hub) trước `customer_identities`
-    để tự động tự lành nếu trước đó dữ liệu từng bị lệch giữa 2 bảng khi khách đổi SĐT.
-    """
+    """Tra cứu customer_id đang gắn với khung hội thoại (channel, identity_value)."""
     with get_db() as cur:
         cur.execute(
             """
@@ -208,10 +185,7 @@ def get_customer_by_id(customer_id: int) -> Optional[Dict[str, Any]]:
 
 
 def get_last_closed_order_time(customer_id: int, channel: str) -> Optional[datetime]:
-    """
-    Lấy thời điểm chốt/đóng đơn gần nhất (status != 'draft') của khách trên kênh tương ứng
-    để chặn rò rỉ ngữ cảnh từ đơn đã chốt sang đơn nháp mới (Task A.2).
-    """
+    """Lấy thời điểm chốt/đóng đơn gần nhất (status != 'draft') của khách trên kênh tương ứng"""
     with get_db() as cur:
         cur.execute(
             """
@@ -227,20 +201,17 @@ def get_last_closed_order_time(customer_id: int, channel: str) -> Optional[datet
         return row["closed_at"] if row else None
 
 def get_or_create_conversation(
-    channel: str, 
-    channel_conversation_id: str, 
+    channel: str,
+    channel_conversation_id: str,
     customer_id: Optional[int] = None,
     sender_name: Optional[str] = None,
     sender_avatar: Optional[str] = None
 ) -> int:
-    """
-    Quản lý cuộc hội thoại trong bảng conversations (Cột 1 giao diện ChatbotX / Pancake).
-    Lưu trữ channel_conversation_id, customer_id, sender_name (Facebook Nickname), sender_avatar.
-    """
+    """Quản lý cuộc hội thoại trong bảng conversations (Cột 1 giao diện ChatbotX / Pancake)."""
     with get_db() as cur:
         cur.execute(
             """
-            SELECT id, customer_id, sender_name, sender_avatar FROM conversations 
+            SELECT id, customer_id, sender_name, sender_avatar FROM conversations
             WHERE channel = %s AND channel_conversation_id = %s;
             """,
             (channel, channel_conversation_id)
@@ -258,7 +229,7 @@ def get_or_create_conversation(
             if sender_avatar and not existing.get("sender_avatar"):
                 updates.append("sender_avatar = %s")
                 params.append(sender_avatar)
-            
+
             if updates:
                 params.append(existing["id"])
                 cur.execute(f"UPDATE conversations SET {', '.join(updates)} WHERE id = %s;", tuple(params))
@@ -282,11 +253,7 @@ def save_chat_message(
     has_extracted_order: bool = False,
     external_message_id: Optional[str] = None
 ) -> int:
-    """
-    Lưu nội dung tin nhắn vào bảng messages (Cột 2 giao diện Chat).
-    sender_type: 'customer' hoặc 'shop'
-    Chống nhân đôi tin nhắn khi retry nhờ ON CONFLICT (conversation_id, external_message_id).
-    """
+    """Lưu nội dung tin nhắn vào bảng messages (Cột 2 giao diện Chat)."""
     with get_db() as cur:
         cur.execute(
             """
@@ -313,11 +280,7 @@ def get_recent_customer_messages(
     limit: int = 6,
     since: Optional[datetime] = None
 ) -> list:
-    """
-    Lấy danh sách các tin nhắn gần nhất của khách hàng trong cùng hội thoại
-    để tổng hợp ngữ cảnh nhiều tin nhắn (Multi-turn context).
-    Nếu truyền `since` (thời điểm chốt đơn gần nhất - Task A.2), chỉ đọc các tin nhắn phát sinh SAU mốc đó.
-    """
+    """Lấy danh sách các tin nhắn gần nhất của khách hàng trong cùng hội thoại"""
     with get_db() as cur:
         if since is not None:
             cur.execute(
@@ -357,7 +320,7 @@ def _prepare_order_item(item: dict, source_channel: str, source_order_id: str, s
     std_sku = resolve_standard_sku(source_channel, raw_sku or "AW-HOOD-WWLH-L", cur=cur)
     catalog_meta = get_product_by_sku(std_sku)
 
-    # Đối với đơn tự động đẩy kho ('processing' từ Landing Page / Shopee / TikTok), bắt buộc SKU phải hợp lệ trong Catalog chuẩn
+    # Đơn tự động ('processing') bắt buộc SKU phải hợp lệ trong Catalog
     if status == "processing" and not catalog_meta:
         raise ValueError(
             f"UNMAPPED_SKU: Mã SKU '{raw_sku}' (quy đổi: '{std_sku}') từ kênh '{source_channel}' "
@@ -400,13 +363,7 @@ def create_silver_order(
     status: str = "processing",
     note: str = None
 ) -> str:
-    """
-    Chuẩn hóa và lưu trữ vào Tầng Silver (bảng orders và order_items).
-    Bảo đảm tính Idempotent theo cặp (source_channel, source_order_id).
-    status:
-      - 'processing': Tự động chốt đối với đơn Landing Page / Sàn TMĐT.
-      - 'draft': Đơn nháp chờ nhân viên duyệt đối với Social Chat (Facebook / Zalo).
-    """
+    """Chuẩn hóa và lưu trữ vào Tầng Silver (bảng orders và order_items)."""
     if status == "processing" and (not items or len(items) == 0):
         raise ValueError(f"EMPTY_ORDER_ITEMS: Đơn hàng {source_channel}:{source_order_id} không có sản phẩm nào")
 
@@ -414,7 +371,7 @@ def create_silver_order(
     order_code = f"ORD_{today_str}_{uuid.uuid4().hex[:6].upper()}"
 
     with get_db() as cur:
-        # 1. Tạo bản ghi đơn hàng chuẩn hóa (Silver) kèm ON CONFLICT chống nhân đôi đơn
+        # Lưu đơn hàng Silver kèm ON CONFLICT chống trùng
         cur.execute(
             """
             INSERT INTO orders (
@@ -442,7 +399,7 @@ def create_silver_order(
 
         order_id = order_row["id"]
 
-        # 2. Tạo các dòng chi tiết sản phẩm (order_items) sau khi quy đổi SKU chuẩn qua sku_mappings (Market-1)
+        # Lưu order_items sau khi chuẩn hóa SKU qua sku_mappings
         for item in items:
             std_sku, final_name, qty, final_price = _prepare_order_item(
                 item, source_channel, source_order_id, status, cur
@@ -452,7 +409,7 @@ def create_silver_order(
                 (order_id, std_sku, final_name, qty, final_price)
             )
 
-        # 3. Luôn tính lại orders.total_amount trực tiếp từ SUM(quantity * price) của order_items (Market-2 / P0-4)
+        # Tính lại orders.total_amount từ SUM(quantity * price)
         computed_total = _recalculate_order_total(cur, order_id, fallback_total=float(total_amount or 0.0))
         cur.execute("UPDATE orders SET total_amount = %s WHERE id = %s;", (computed_total, order_id))
 
@@ -470,10 +427,7 @@ def _recalculate_order_total(cur, order_id: int, fallback_total: float = 0.0) ->
 
 
 def get_existing_draft_order(customer_id: int, channel: str = "facebook") -> Optional[Dict[str, Any]]:
-    """
-    Tra cứu đơn nháp ('draft') gần nhất của khách hàng trên kênh tương ứng chưa được chốt.
-    Giúp gộp các tin nhắn bổ sung thông tin vào cùng một đơn nháp duy nhất.
-    """
+    """Tra cứu đơn nháp ('draft') gần nhất của khách hàng trên kênh tương ứng chưa được chốt."""
     with get_db() as cur:
         cur.execute(
             """
@@ -500,10 +454,7 @@ def update_silver_draft_order(
     total_amount: Optional[float] = None,
     note: Optional[str] = None
 ) -> str:
-    """
-    Cập nhật làm giàu (enrich) thông tin vào đơn nháp hiện có khi khách chat bổ sung thông tin.
-    Quy tắc an toàn: Không đè thông tin tốt có sẵn bằng giá trị rỗng hoặc 'Chưa rõ'.
-    """
+    """Cập nhật làm giàu (enrich) thông tin vào đơn nháp hiện có khi khách chat bổ sung"""
     with get_db() as cur:
         cur.execute(
             """
@@ -531,7 +482,7 @@ def update_silver_draft_order(
         if shipping_city and "Chưa rõ" not in shipping_city:
             new_city = shipping_city
 
-        # 1. Cập nhật order_items trước nếu tin mới có sản phẩm cụ thể (không phải gợi ý mặc định)
+        # Cập nhật order_items nếu tin mới có sản phẩm cụ thể
         if items and len(items) > 0:
             is_default = any("Gợi ý mặc định" in it.get("name", "") for it in items)
             if not is_default:
@@ -546,10 +497,10 @@ def update_silver_draft_order(
                         (order_id, std_sku, final_name, qty, final_price)
                     )
 
-        # 2. Luôn tính lại total_amount trực tiếp từ bảng order_items để đảm bảo khớp 100% (Fix P0-4)
+        # Tính lại total_amount từ order_items để khớp dữ liệu
         new_total = _recalculate_order_total(cur, order_id, fallback_total=float(cur_order["total_amount"]))
 
-        # 3. Cập nhật bảng orders
+        # Cập nhật bảng orders
         cur.execute(
             """
             UPDATE orders

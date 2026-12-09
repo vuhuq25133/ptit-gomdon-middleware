@@ -42,10 +42,7 @@ class Settings:
     DLX_EXCHANGE_NAME: str = "orders.dlx"
     DLQ_QUEUE_NAME: str = "orders.dlq.queue"
 
-    # ==============================================================================
-    # CẤU HÌNH & ROUTING KEY CHO 5 NGUỒN THU THẬP ĐƠN HÀNG (5 INBOUND SOURCES)
-    # ==============================================================================
-    # Nguồn 1: Kênh Landing Page (Web Form Trực Tiếp - Giai đoạn 1)
+    # Routing key cho 5 kênh thu thập đơn hàng
     ROUTING_KEY_LANDING: str = "order.landing"
 
     # Nguồn 2: Kênh Facebook Fanpage (Messenger Webhook - Giai đoạn 2)

@@ -10,11 +10,7 @@ def get_redis_client():
     )
 
 def check_and_set_dedup(key: str, expire_seconds: int = 30) -> bool:
-    """
-    Sử dụng lệnh Redis SETNX (SET key value EX expire NX).
-    - Trả về True nếu key chưa tồn tại -> Đặt thành công (Cho phép xử lý đơn mới).
-    - Trả về False nếu key đã tồn tại -> Phát hiện click đúp / spam đơn trong vòng 30s.
-    """
+    """Sử dụng lệnh Redis SETNX (SET key value EX expire NX)."""
     client = get_redis_client()
     try:
         # SET key 1 EX expire_seconds NX

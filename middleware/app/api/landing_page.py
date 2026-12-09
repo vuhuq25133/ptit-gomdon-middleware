@@ -1,10 +1,3 @@
-"""
-Landing Page Ingestion Router (Alan Walker Store Checkout)
-==========================================================
-Tiếp nhận đơn hàng trực tiếp từ Landing Page (REST API):
-- GET  /inbound/landing-page/catalog : Trả về danh mục 58 mẫu áo Alan Walker (4 loại x 5 size = 290 SKU).
-- POST /inbound/landing-page         : Xác thực SKU & giá chuẩn từ Catalog, lưu Bronze và đẩy RabbitMQ.
-"""
 import time
 import uuid
 
@@ -36,7 +29,7 @@ def get_landing_catalog():
 def receive_landing_page_order(order: LandingPageOrderIn):
     start_time = time.time()
 
-    # 1. Chuẩn hóa danh sách sản phẩm đặt mua (Hỗ trợ cả giỏ Checkout nhiều món lẫn chọn 1 món)
+    # Chuẩn hóa danh sách sản phẩm (1 món hoặc giỏ nhiều món)
     raw_items = []
     if order.items and len(order.items) > 0:
         for it in order.items:
@@ -49,7 +42,7 @@ def receive_landing_page_order(order: LandingPageOrderIn):
             detail="Vui lòng chọn ít nhất 1 sản phẩm để đặt hàng!"
         )
 
-    # 2. Tra cứu SKU và Giá chuẩn từ Catalog của Backend (Chống giả mạo giá từ trình duyệt - P0-5)
+    # Đối chiếu SKU và giá chuẩn từ Catalog (chống giả mạo giá)
     validated_items_map = {}
     for entry in raw_items:
         sku_code = entry["sku"]
@@ -75,7 +68,7 @@ def receive_landing_page_order(order: LandingPageOrderIn):
     validated_items = list(validated_items_map.values())
     total_amount = sum(i["price"] * i["quantity"] for i in validated_items)
 
-    # 3. Khóa chống spam / click đúp 30 giây bằng Redis SETNX
+    # Khóa chống spam / click đúp 30 giây bằng Redis SETNX
     sku_signature = "_".join(sorted(f"{i['sku']}x{i['quantity']}" for i in validated_items))
     dedup_key = f"{order.phone}_{sku_signature}"
     is_allowed = check_and_set_dedup(dedup_key, expire_seconds=30)
@@ -85,7 +78,7 @@ def receive_landing_page_order(order: LandingPageOrderIn):
             detail="Bạn vừa gửi đơn hàng tương tự cách đây ít giây. Vui lòng đợi 30 giây trước khi đặt lại!"
         )
 
-    # 4. Sinh mã nguồn đơn Landing Page
+    # Sinh mã nguồn đơn Landing Page
     source_order_id = f"LP_{uuid.uuid4().hex[:8].upper()}"
     raw_dict = {
         **order.model_dump(),
@@ -93,7 +86,7 @@ def receive_landing_page_order(order: LandingPageOrderIn):
         "validated_total_amount": total_amount,
     }
 
-    # 5. Lưu trữ Tầng Bronze (PostgreSQL raw_orders)
+    # Lưu trữ Tầng Bronze (PostgreSQL raw_orders)
     try:
         raw_order_id = save_to_bronze(
             source_channel="landing_page",
@@ -107,7 +100,7 @@ def receive_landing_page_order(order: LandingPageOrderIn):
             detail="Không thể lưu đơn hàng vào kho dữ liệu tầng Bronze."
         )
 
-    # 6. Đóng gói và bắn message vào RabbitMQ (Exchange: orders.exchange, Key: order.landing)
+    # Đẩy sự kiện vào RabbitMQ (order.landing)
     message_payload = {
         "raw_order_id": raw_order_id,
         "source_channel": "landing_page",

@@ -1,7 +1,7 @@
 version: '3.8'
 
 services:
-  # 1. Cơ sở dữ liệu chính & Kho gom đơn Lakehouse (~180MB RAM)
+  # Cơ sở dữ liệu chính & Kho gom đơn Lakehouse (~180MB RAM)
   postgres:
     image: postgres:16-alpine
     container_name: gomdon_postgres
@@ -20,7 +20,7 @@ services:
         limits:
           memory: 300M
 
-  # 2. Khóa chống trùng Dedup & Cache Micro-second (~40MB RAM)
+  # Khóa chống trùng Dedup & Cache Micro-second (~40MB RAM)
   redis:
     image: redis:7-alpine
     container_name: gomdon_redis
@@ -35,7 +35,7 @@ services:
         limits:
           memory: 100M
 
-  # 3. Message Broker AMQP Doanh nghiệp & Web Dashboard (~280MB RAM)
+  # Message Broker AMQP Doanh nghiệp & Web Dashboard (~280MB RAM)
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     container_name: gomdon_rabbitmq

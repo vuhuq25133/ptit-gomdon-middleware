@@ -23,12 +23,12 @@ app = FastAPI(
     version="2.0.0"
 )
 
-# 1. Mount thư mục static phục vụ giao diện Web Landing Page
+# Mount thư mục static phục vụ giao diện Web Landing Page
 static_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
-# 2. Đăng ký các router tiếp nhận dữ liệu
+# Đăng ký các router tiếp nhận dữ liệu
 app.include_router(inbound_router)
 
 
@@ -65,10 +65,7 @@ def health_check():
 
 @app.post("/admin/dlq/replay", tags=["Admin - Quản trị Hàng đợi Lỗi (DLQ)"])
 def admin_replay_dlq():
-    """
-    Phục hồi hàng loạt (Batch Replay) toàn bộ các đơn/tin nhắn đang nằm trong kho lỗi
-    `orders.dlq.queue` quay trở lại hàng đợi chính `orders.inbound.queue` sau khi khắc phục sự cố.
-    """
+    """Phục hồi hàng loạt (Batch Replay) toàn bộ các đơn/tin nhắn đang nằm trong kho lỗi"""
     result = replay_dlq_messages()
     return {
         "status": "success",
@@ -79,10 +76,7 @@ def admin_replay_dlq():
 
 @app.post("/internal/orders/{order_code}/push-vietship", tags=["Internal - Đồng bộ VietShip"])
 def internal_push_order_to_vietship(order_code: str):
-    """
-    Endpoint nội bộ cho Web Hub BFF gọi đẩy đơn Facebook / Zalo sang VietShip
-    ngay sau khi nhân viên bấm Xác nhận chốt đơn (Task B.1).
-    """
+    """Endpoint nội bộ cho Web Hub BFF gọi đẩy đơn Facebook / Zalo sang VietShip"""
     return push_order_to_vietship(order_code)
 
 if __name__ == "__main__":

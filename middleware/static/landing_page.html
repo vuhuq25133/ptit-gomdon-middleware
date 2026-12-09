@@ -265,7 +265,7 @@
       </div>
 
       <form id="orderForm">
-        <!-- 1. Họ tên & SĐT -->
+        <!-- Thông tin khách hàng -->
         <div class="row-2">
           <div class="form-group">
             <label for="full_name">1. Họ và tên người nhận *</label>
@@ -277,7 +277,7 @@
           </div>
         </div>
 
-        <!-- 2. Địa chỉ & Tỉnh/Thành phố -->
+        <!-- Địa chỉ giao hàng -->
         <div class="row-addr">
           <div class="form-group">
             <label for="address">3. Địa chỉ nhận hàng (Số nhà, đường, phường/xã) *</label>
@@ -289,14 +289,14 @@
           </div>
         </div>
 
-        <!-- 3. Tuỳ chọn Sản phẩm + Số lượng (Checkout Builder) -->
+        <!-- Chọn sản phẩm -->
         <div class="checkout-box">
           <div class="checkout-box-header">
             <span>4. Tuỳ chọn sản phẩm & Số lượng (Checkout)</span>
             <small id="catalogCountText" style="color:#64748b;font-weight:600;">58 mẫu × 5 size (S, M, L, XL, XXL)</small>
           </div>
 
-          <!-- Bộ lọc nhanh 4 dòng áo -->
+          <!-- Lọc dòng áo -->
           <div class="category-tabs" id="categoryTabs">
             <button type="button" class="cat-tab active" data-cat="all">Tất cả (58)</button>
             <button type="button" class="cat-tab" data-cat="shirt">Shirt / Jersey (28)</button>
@@ -305,7 +305,7 @@
             <button type="button" class="cat-tab" data-cat="jacket">Jacket (3)</button>
           </div>
 
-          <!-- Thanh chọn Mẫu áo + Size + Số lượng -->
+          <!-- Chọn mẫu, size & SL -->
           <div class="picker-grid">
             <div>
               <label for="baseProductSelect">Mẫu áo Alan Walker</label>
@@ -328,7 +328,7 @@
             <button type="button" id="btnAddItem" class="btn-add-item">+ Thêm vào đơn</button>
           </div>
 
-          <!-- Danh sách món đã chọn trong đơn Checkout -->
+          <!-- Giỏ hàng -->
           <div class="cart-list" id="cartList"></div>
 
           <div class="checkout-total-bar">
@@ -337,7 +337,7 @@
           </div>
         </div>
 
-        <!-- 4. Ghi chú -->
+        <!-- Ghi chú -->
         <div class="form-group">
           <label for="note">5. Ghi chú đơn hàng (Tùy chọn)</label>
           <input type="text" id="note" placeholder="Ví dụ: Giao giờ hành chính, gọi trước khi giao" value="Giao giờ hành chính">
@@ -468,7 +468,7 @@
         const data = await res.json();
         allBaseProducts = data.base_products || [];
         renderProductDropdown();
-        // Mặc định thêm sẵn 1 mẫu đầu tiên vào giỏ để tiện test nhanh
+        // Thêm sẵn 1 mẫu đầu tiên vào giỏ
         if (allBaseProducts.length > 0) {
           addSelectedToCart();
         }
@@ -500,7 +500,7 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      // Nếu người dùng chưa bấm "+ Thêm vào đơn" mà bấm Đặt hàng luôn, tự lấy sản phẩm đang chọn trên dropdown
+      // Tự lấy sản phẩm đang chọn nếu giỏ đang trống
       if (cartItems.length === 0) {
         addSelectedToCart();
       }

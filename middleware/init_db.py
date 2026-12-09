@@ -43,9 +43,9 @@ def init_database():
 
         # Kiem tra danh sach cac bang vua tao
         cur.execute("""
-            SELECT table_name 
-            FROM information_schema.tables 
-            WHERE table_schema = 'public' 
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_schema = 'public'
             ORDER BY table_name;
         """)
         tables = cur.fetchall()
@@ -55,8 +55,8 @@ def init_database():
         print("=" * 70)
         for i, (table,) in enumerate(tables, start=1):
             cur.execute(f"""
-                SELECT count(*) 
-                FROM information_schema.columns 
+                SELECT count(*)
+                FROM information_schema.columns
                 WHERE table_name = '{table}';
             """)
             col_count = cur.fetchone()[0]

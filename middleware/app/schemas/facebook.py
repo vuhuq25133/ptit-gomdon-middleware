@@ -1,18 +1,13 @@
 from typing import List, Optional, Any, Dict
 from pydantic import BaseModel, Field
 
-# ==============================================================================
-# 1. SCHEMA XÁC THỰC WEBHOOK META (TASK 2.1: GET /inbound/facebook/webhook)
-# ==============================================================================
+# SCHEMA XÁC THỰC WEBHOOK META
 class FacebookWebhookVerifyQuery(BaseModel):
     hub_mode: str = Field(alias="hub.mode", description="Chế độ đăng ký của Meta (subscribe)")
     hub_verify_token: str = Field(alias="hub.verify_token", description="Token bí mật xác thực")
     hub_challenge: str = Field(alias="hub.challenge", description="Mã thử thách Meta yêu cầu phản hồi")
 
-# ==============================================================================
-# 2. SCHEMA TIẾP NHẬN SỰ KIỆN MESSENGER (TASK 2.2: POST /inbound/facebook/webhook)
-# Được chuyển đổi và tinh chỉnh từ ChatbotX: integrations/messenger/src/schema.ts
-# ==============================================================================
+# SCHEMA TIẾP NHẬN SỰ KIỆN MESSENGER
 class FacebookSender(BaseModel):
     id: str = Field(..., description="Page-Scoped ID (PSID) của người gửi tin nhắn")
 
@@ -46,4 +41,3 @@ class FacebookWebhookResponse(BaseModel):
     status: str = Field(default="EVENT_RECEIVED", description="Trạng thái phản hồi Meta")
     processed_messages: int = Field(default=0, description="Số lượng tin nhắn đã đưa vào hàng đợi")
     raw_order_ids: List[int] = Field(default_factory=list, description="Danh sách Bronze ID đã tạo")
-

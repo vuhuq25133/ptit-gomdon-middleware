@@ -4,12 +4,7 @@ from app.core.database import get_db
 
 
 def save_to_bronze(source_channel: str, source_order_id: str, raw_payload: dict) -> Optional[int]:
-    """
-    Lưu nguyên vẹn JSON thô vào Tầng Bronze (bảng raw_orders) trong PostgreSQL.
-    - Đảm bảo 100% không bao giờ mất dữ liệu gốc của khách hàng.
-    - Đảm bảo tính Idempotent (Chống trùng lặp sự kiện Webhook):
-      Nếu cặp (source_channel, source_order_id) đã tồn tại -> trả về None để Gateway bỏ qua không đẩy trùng vào Queue.
-    """
+    """Lưu nguyên vẹn JSON thô vào Tầng Bronze (bảng raw_orders) trong PostgreSQL."""
     with get_db() as cur:
         cur.execute(
             """
@@ -24,7 +19,7 @@ def save_to_bronze(source_channel: str, source_order_id: str, raw_payload: dict)
         if row:
             return row["id"]
 
-        # Nếu đã tồn tại: kiểm tra xem lần trước đã xử lý xong ('processed') hay bị kẹt ở 'pending'/'failed' (P0-1)
+        # Nếu đã tồn tại: kiểm tra đã processed hay bị kẹt pending/failed để retry
         cur.execute(
             """
             SELECT id, process_status
@@ -45,8 +40,8 @@ def update_bronze_status(raw_order_id: int, status: str, error_message: str = No
     with get_db() as cur:
         cur.execute(
             """
-            UPDATE raw_orders 
-            SET process_status = %s, error_message = %s 
+            UPDATE raw_orders
+            SET process_status = %s, error_message = %s
             WHERE id = %s;
             """,
             (status, error_message, raw_order_id)

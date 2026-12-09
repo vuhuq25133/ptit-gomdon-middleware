@@ -1,11 +1,3 @@
-"""
-Facebook Messenger Message & Draft Order Handler
-================================================
-Xử lý tin nhắn Facebook Messenger (Task 2.4):
-1. Bóc tách Regex thông tin (SĐT, địa chỉ, sản phẩm).
-2. Nếu CÓ SĐT: Đối chiếu khách hàng, map PSID, sinh hoặc cập nhật ĐƠN NHÁP (status = 'draft').
-3. Nếu CHƯA CÓ SĐT: Chỉ lưu câu chat vào hội thoại, TUYỆT ĐỐI KHÔNG sinh khách/đơn.
-"""
 from app.services.bronze_service import update_bronze_status
 from app.services.silver_service import (
     get_or_create_customer,
@@ -44,12 +36,7 @@ def _is_pure_inquiry(text: str) -> bool:
 
 
 def process_social_chat_message(data: dict, default_channel: str = "facebook"):
-    """
-    Hàm lõi dùng chung cho toàn bộ các kênh Social Chat (Facebook Messenger & Zalo - Task 2.4 & Zalo-2):
-    1. Bóc tách Regex thông tin (SĐT, địa chỉ, sản phẩm, ý định hủy/hỏi giá).
-    2. Khử trùng khách hàng đa kênh theo SĐT ('Một khách - Một hồ sơ': Khách từng mua FB sang Zalo vẫn chung customer_id).
-    3. Hỗ trợ hội thoại nhiều tin nhắn (Multi-turn) và sinh/cập nhật ĐƠN NHÁP (status = 'draft').
-    """
+    """Hàm lõi dùng chung cho toàn bộ các kênh Social Chat (Facebook Messenger & Zalo - Task"""
     channel = (data.get("source_channel") or default_channel).strip().lower()
     channel_label = "ZALO" if channel == "zalo" else "FACEBOOK"
     channel_title = "Zalo" if channel == "zalo" else "Facebook"
@@ -66,7 +53,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
     print(f"   * Kênh/Page:  {page_id}")
     print(f"   * Nội dung:   {text}")
 
-    # 1. Gọi module bóc tách tự động Regex (Task 2.3)
+    # Gọi module bóc tách tự động Regex
     extracted = extract_order_from_text(text)
     print(f"   * Kết quả bóc tách:")
     print(f"     - Ý định:     {extracted.get('intent', 'order')}")
@@ -87,16 +74,14 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
         sender_avatar = data.get("sender_avatar")
     print(f"   [+] Hồ sơ {channel_title}: {sender_name} | UID: {sender_id}")
 
-    # NHÁNH 1: Khách CÓ để lại SĐT và KHÔNG phải tin nhắn hủy -> Sinh/Cập nhật ĐƠN NHÁP (status = 'draft')
+    # Có SĐT và không phải tin hủy -> sinh hoặc cập nhật đơn nháp
     if extracted["has_phone"] and extracted.get("intent") != "cancel":
         phone = extracted["phone"]
         default_name = sender_name or f"Khách {channel_title} ({sender_id[-6:]})"
         address = extracted["shipping_address"] or "Chưa rõ địa chỉ (Cần nhân viên bổ sung)"
         city = extracted["shipping_city"] or "Chưa rõ"
 
-        # 1.0. KIỂM TRA XUNG ĐỘT ĐỔI SĐT TRONG CÙNG 1 KHUNG CHAT 
-        # Nếu nick FB/Zalo này đã định danh với 1 hồ sơ khách hàng trước đó nhưng nhắn SĐT khác
-        # -> TUYỆT ĐỐI KHÔNG tự tạo khách mới / không đẻ "đơn ma" / không dán nhãn "Đã trích xuất đơn" sai sự thật!
+        # KIỂM TRA XUNG ĐỘT ĐỔI SĐT TRONG CÙNG 1 KHUNG CHAT
         existing_cust_id = get_customer_id_by_identity(channel, sender_id)
         existing_cust = get_customer_by_id(existing_cust_id) if existing_cust_id else None
         if existing_cust and existing_cust.get("phone") and existing_cust["phone"] != phone:
@@ -110,7 +95,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
             existing_draft = get_existing_draft_order(existing_cust_id, channel=channel)
 
             if existing_draft:
-                # Đang có đơn nháp mở -> Giữ nguyên SĐT cũ, KHÔNG gắn nhãn "Đã trích xuất đơn", chỉ ghi chú cảnh báo để nhân viên xác nhận & tự sửa
+                # Đang có đơn nháp mở -> Giữ nguyên SĐT cũ, KHÔNG gắn nhãn "Đã trích xuất đơn", chỉ ghi
                 save_chat_message(
                     conversation_id=conv_id,
                     sender_type="customer",
@@ -129,7 +114,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
                     f"Đã ghi chú lên Đơn nháp #{existing_draft['id']} để nhân viên xác nhận."
                 )
             elif extracted.get("items") and not _is_pure_inquiry(text):
-                # Đơn cũ đã chốt + khách đặt ĐƠN MỚI có sản phẩm kèm SĐT khác -> Tạo đơn nháp mới gắn vào chính hội thoại này + ghi chú SĐT mới
+                # Đơn cũ đã chốt + khách đặt ĐƠN MỚI có sản phẩm kèm SĐT khác -> Tạo đơn nháp mới gắn
                 save_chat_message(
                     conversation_id=conv_id,
                     sender_type="customer",
@@ -159,7 +144,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
                 )
                 print(f"   🟡 [SINH ĐƠN NHÁP MỚI] Mã đơn: {order_code} (Ghi chú khách nhắn SĐT mới: {phone})")
             else:
-                # Đơn cũ đã chốt + khách chỉ nhắn đổi SĐT (không có sản phẩm) -> Chỉ lưu tin nhắn, KHÔNG tạo đơn mới & KHÔNG dán nhãn!
+                # Đơn cũ đã chốt + khách chỉ nhắn đổi SĐT (không có sản phẩm) -> Chỉ lưu tin nhắn
                 save_chat_message(
                     conversation_id=conv_id,
                     sender_type="customer",
@@ -177,7 +162,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
             print("=" * 70 + "\n")
             return
 
-        # 1.1. Đối chiếu SĐT trước ("Một khách - Một hồ sơ" xuyên kênh FB + Zalo + Landing Page)
+        # Đối chiếu SĐT trước ("Một khách - Một hồ sơ" xuyên kênh FB + Zalo + Landing Page)
         customer_id = get_or_create_customer(
             phone=phone,
             full_name=default_name,
@@ -186,7 +171,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
         )
         print(f"   [+] Đối chiếu khách hàng thành công -> Customer ID #{customer_id}")
 
-        # 1.2. Map định danh (Facebook PSID hoặc Zalo UID) vào customer_identities
+        # Map định danh (Facebook PSID hoặc Zalo UID) vào customer_identities
         link_customer_identity(
             customer_id=customer_id,
             channel=channel,
@@ -194,7 +179,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
         )
         print(f"   [+] Đã map định danh {channel}:{sender_id} với Customer #{customer_id}")
 
-        # 1.3. Quản lý hội thoại & lưu tin nhắn
+        # Quản lý hội thoại & lưu tin nhắn
         conv_id = get_or_create_conversation(
             channel=channel,
             channel_conversation_id=sender_id,
@@ -210,8 +195,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
             external_message_id=source_order_id
         )
 
-        # 1.4. Tổng hợp ngữ cảnh từ các tin nhắn trước trong cùng hội thoại (nếu tin hiện tại chỉ có SĐT)
-        # Task A.2: Chỉ quét các tin nhắn phát sinh SAU thời điểm chốt đơn gần nhất để chống rò rỉ sản phẩm đơn cũ!
+        # Gom ngữ cảnh các tin trước trong cùng hội thoại khi tin mới thiếu thông tin
         items = list(extracted["items"])
         if not items or "Chưa rõ" in address:
             last_closed_at = get_last_closed_order_time(customer_id, channel=channel)
@@ -231,7 +215,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
                     print(f"   [+] Đã khôi phục địa chỉ '{address}' từ tin nhắn trước trong chu kỳ đơn hiện tại!")
 
         if not items:
-            # ⚠️ Không bóc tách được sản phẩm: điền sản phẩm GỢI Ý MẶC ĐỊNH
+            # ️ Không bóc tách được sản phẩm: điền sản phẩm GỢI Ý MẶC ĐỊNH
             items = [{
                 "sku": "AW-HOOD-WWLH-L",
                 "name": "Walkerworld Logo Hoodie - Size L (⚠ Gợi ý mặc định - Cần nhân viên xác nhận)",
@@ -244,7 +228,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
             item.get("unit_price", item.get("price", 0.0)) * item.get("quantity", 1) for item in items
         )
 
-        # 1.5. Sinh hoặc Cập nhật ĐƠN NHÁP (status = 'draft')
+        # Sinh hoặc Cập nhật ĐƠN NHÁP (status = 'draft')
         existing_draft = get_existing_draft_order(customer_id, channel=channel)
         if existing_draft:
             order_code = update_silver_draft_order(
@@ -276,7 +260,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
             )
             print(f"   🟡 [SINH ĐƠN NHÁP THÀNH CÔNG] Mã đơn: {order_code} (Status: 'draft')")
 
-    # NHÁNH 2: Tin nhắn KHÔNG chứa SĐT (hoặc tin nhắn báo hủy)
+    # Tin nhắn không có SĐT hoặc báo hủy đơn
     else:
         customer_id = get_customer_id_by_identity(channel, sender_id)
         existing_draft = get_existing_draft_order(customer_id, channel=channel) if customer_id else None
@@ -285,7 +269,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
         new_addr = extracted.get("shipping_address")
         new_city = extracted.get("shipping_city")
 
-        # Kiểm tra  khi khách ĐỔI ĐỊA CHỈ trên đơn nháp đã có sẵn địa chỉ thật
+        # Kiểm tra khi khách ĐỔI ĐỊA CHỈ trên đơn nháp đã có sẵn địa chỉ thật
         old_addr = (existing_draft.get("shipping_address") or "") if existing_draft else ""
         is_address_conflict = bool(
             existing_draft
@@ -319,7 +303,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
             external_message_id=source_order_id
         )
 
-        # Trường hợp khách nhắn địa chỉ mới trên đơn nháp đã có sẵn địa chỉ -> Giữ nguyên địa chỉ cũ, ghi chú để nhân viên xác nhận
+        # Trường hợp khách nhắn địa chỉ mới trên đơn nháp đã có sẵn địa chỉ -> Giữ nguyên địa
         if is_address_conflict and existing_draft:
             warn_note = f"Khách nhắn địa chỉ mới: {new_addr} — vui lòng xác nhận lại với khách trước khi chốt đơn."
             update_silver_draft_order(
@@ -332,7 +316,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
                 f"Đã ghi chú lên Đơn nháp #{existing_draft['id']} để nhân viên xác nhận."
             )
 
-        # Nếu khách ĐÃ định danh từ tin trước và nhắn bổ sung sản phẩm / địa chỉ thiếu -> Cập nhật draft hoặc tạo draft mới (Task A.1)
+        # Nếu khách ĐÃ định danh từ tin trước và nhắn bổ sung sản phẩm / địa chỉ thiếu -> Cập
         elif has_enrichment:
             if existing_draft:
                 if new_addr:
@@ -354,7 +338,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
                 )
                 print(f"   🔄 [BỔ SUNG ĐƠN NHÁP MULTI-TURN] Đã cập nhật Đơn #{existing_draft['id']} ({order_code}) từ tin nhắn không lặp lại SĐT!")
             elif new_items and not _is_pure_inquiry(text):
-                # Task A.1: Khách quen đã từng chốt đơn cũ, nay nhắn mua tiếp không lặp lại SĐT -> Tự tạo đơn nháp MỚI!
+                # Khách quen đặt mua tiếp không lặp SĐT -> tự tạo đơn nháp mới
                 cust_profile = get_customer_by_id(customer_id)
                 if cust_profile and cust_profile.get("phone"):
                     saved_phone = cust_profile["phone"]

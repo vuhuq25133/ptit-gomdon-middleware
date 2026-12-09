@@ -30,10 +30,7 @@ def get_db_pool() -> pool.ThreadedConnectionPool:
 
 @contextmanager
 def get_db():
-    """
-    Mượn 1 kết nối đang mở sẵn từ Connection Pool (tốn ~0ms thay vì mở TCP mới),
-    thực thi truy vấn và trả kết nối về lại Pool khi hoàn tất.
-    """
+    """Mượn 1 kết nối đang mở sẵn từ Connection Pool (tốn ~0ms thay vì mở TCP mới),"""
     db_pool = get_db_pool()
     conn = db_pool.getconn()
     # Nếu kết nối trong pool bị đứt bất thường thì hủy và lấy kết nối mới
@@ -54,17 +51,12 @@ def get_db():
     finally:
         if cur is not None and not cur.closed:
             cur.close()
-        # Trả kết nối về lại hồ chứa (Pool) để tái sử dụng, tuyệt đối không đóng TCP!
+        # Trả kết nối về pool để tái sử dụng
         db_pool.putconn(conn, close=(conn.closed != 0))
 
 
 def ensure_schema_and_catalog():
-    """
-    Tự động bổ sung cột external_message_id vào bảng `messages` có sẵn
-    và nạp danh mục SKU Alan Walker Store vào bảng `sku_mappings` có sẵn
-    (cho cả 5 kênh: landing_page, facebook, zalo, shopee, tiktok).
-    KHÔNG đẻ thêm bất kỳ bảng mới nào ngoài thiết kế gốc trong init_db.sql.
-    """
+    """Tự động bổ sung cột external_message_id vào bảng `messages` có sẵn"""
     all_channels = ("landing_page", "facebook", "zalo", "shopee", "tiktok")
     upsert_sql = """
         INSERT INTO sku_mappings (source_channel, source_sku, standard_sku)
@@ -116,7 +108,7 @@ def ensure_schema_and_catalog():
             for channel, source_sku, standard_sku in mappings:
                 cur.execute(upsert_sql, (channel, source_sku, standard_sku))
 
-        # Tầng Gold (Task C.2): Tạo / cập nhật 3 SQL Views thống kê (không đẻ thêm bảng)
+        # Tầng Gold: Tạo / cập nhật 3 SQL Views thống kê (không đẻ thêm bảng)
         cur.execute(
             """
             CREATE OR REPLACE VIEW v_orders_by_channel AS

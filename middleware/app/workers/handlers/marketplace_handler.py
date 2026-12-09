@@ -1,12 +1,3 @@
-"""
-Marketplace Order Handler (Shopee & TikTok Shop)
-================================================
-Xử lý đơn hàng từ các sàn TMĐT (Shopee, TikTok Shop):
-1. Hỗ trợ cả định dạng chuẩn hóa (Canonical Payload) lẫn JSON nguyên bản của Shopee / TikTok.
-2. Bảo vệ hồ sơ khách hàng khi SĐT bị sàn ẩn một phần (`090****123`).
-3. Tự động quy đổi mã SKU sàn (`model_sku` / `seller_sku`) về mã SKU chuẩn nội bộ qua bảng `sku_mappings`.
-4. Lưu Tầng Silver (`status = 'processing'`) và tự động đẩy thẳng sang VietShip (`POST /api/v1/orders`).
-"""
 from typing import Dict, Any, List
 from app.services.bronze_service import update_bronze_status
 from app.services.silver_service import (
@@ -19,11 +10,7 @@ from app.services.vietship_service import push_order_to_vietship
 
 
 def _extract_marketplace_fields(data: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Chuẩn hóa linh hoạt dữ liệu đầu vào từ Shopee / TikTok Shop:
-    Chấp nhận cả cấu trúc đã chuẩn hóa (`customer`, `items`) lẫn cấu trúc gốc của Shopee (`recipient_address`, `item_list`)
-    hoặc TikTok Shop (`recipient_address`, `line_items`).
-    """
+    """Chuẩn hóa linh hoạt dữ liệu đầu vào từ Shopee / TikTok Shop"""
     source_channel = (data.get("source_channel") or "shopee").strip().lower()
     source_order_id = (
         data.get("source_order_id")
@@ -133,10 +120,7 @@ def _extract_marketplace_fields(data: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def handle_marketplace_order(data: dict):
-    """
-    Xử lý đơn hàng từ Shopee hoặc TikTok Shop:
-    Chuẩn hóa -> Khử trùng khách -> Map SKU chuẩn -> Lưu Silver ('processing') -> Đẩy thẳng VietShip.
-    """
+    """Xử lý đơn hàng từ Shopee hoặc TikTok Shop"""
     raw_order_id = data["raw_order_id"]
     parsed = _extract_marketplace_fields(data)
     channel = parsed["source_channel"]
@@ -149,7 +133,7 @@ def handle_marketplace_order(data: dict):
     print(f"   * Địa chỉ:        {parsed['shipping_address']}, {parsed['shipping_city']}")
     print(f"   * Số mặt hàng:    {len(parsed['items'])} items")
 
-    # 1. Khử trùng khách hàng (An toàn với cả SĐT thật và SĐT bị sàn ẩn '090****123')
+    # Khử trùng khách hàng (An toàn với cả SĐT thật và SĐT bị sàn ẩn '090****123')
     customer_id = get_or_create_customer(
         phone=parsed["customer_phone"],
         full_name=parsed["customer_name"],
@@ -164,7 +148,7 @@ def handle_marketplace_order(data: dict):
     )
     print(f"   [+] Định danh khách hàng thành công -> Customer ID #{customer_id}")
 
-    # 2. Tạo đơn chuẩn hóa ở Tầng Silver (Tự động quy đổi sku_mappings & tính chuẩn total_amount)
+    # Lưu đơn hàng chuẩn hóa ở tầng Silver (map SKU & tính lại tổng tiền)
     order_code = create_silver_order(
         raw_order_id=raw_order_id,
         source_channel=channel,
@@ -181,11 +165,10 @@ def handle_marketplace_order(data: dict):
     )
     print(f"   [+] Đã chuẩn hóa Tầng Silver: Mã đơn {order_code} (Status: 'processing')")
 
-    # 3. Tự động đẩy thẳng sang VietShip & ghi sync_audit_logs
+    # Tự động đẩy thẳng sang VietShip & ghi sync_audit_logs
     push_order_to_vietship(order_code)
 
-    # 4. Cập nhật Tầng Bronze -> 'processed'
+    # Cập nhật Tầng Bronze -> 'processed'
     update_bronze_status(raw_order_id, "processed")
     print(f"   [+] Đã cập nhật Tầng Bronze (raw_orders #{raw_order_id}) -> 'processed'")
     print("=" * 70 + "\n")
-
