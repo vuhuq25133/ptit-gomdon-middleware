@@ -443,6 +443,16 @@ def get_existing_draft_order(customer_id: int, channel: str = "facebook") -> Opt
         return dict(row) if row else None
 
 
+def get_order_items(order_id: int) -> List[Dict[str, Any]]:
+    """Lấy danh sách sản phẩm thuộc 1 đơn hàng Silver (phục vụ dựng lại draft_ctx)."""
+    with get_db() as cur:
+        cur.execute(
+            "SELECT id, sku, product_name AS name, quantity, price FROM order_items WHERE order_id = %s ORDER BY id ASC;",
+            (order_id,)
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
 def update_silver_draft_order(
     order_id: int,
     raw_order_id: int,
