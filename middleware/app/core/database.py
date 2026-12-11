@@ -116,10 +116,10 @@ def ensure_schema_and_catalog():
                 source_channel,
                 COUNT(*)::INT AS total_orders,
                 COUNT(*) FILTER (WHERE status = 'draft')::INT AS draft_orders,
-                COUNT(*) FILTER (WHERE status = 'processing')::INT AS processing_orders,
-                COUNT(*) FILTER (WHERE status = 'pushed_to_vietship')::INT AS pushed_orders,
-                COUNT(*) FILTER (WHERE status = 'cancelled')::INT AS cancelled_orders,
-                COALESCE(SUM(total_amount) FILTER (WHERE status != 'cancelled'), 0)::NUMERIC(14, 2) AS gross_revenue
+                COUNT(*) FILTER (WHERE status IN ('processing', 'dispatching'))::INT AS processing_orders,
+                COUNT(*) FILTER (WHERE status IN ('pushed_to_vietship', 'packed', 'shipping', 'delivered'))::INT AS pushed_orders,
+                COUNT(*) FILTER (WHERE status IN ('cancelled', 'returned'))::INT AS cancelled_orders,
+                COALESCE(SUM(total_amount) FILTER (WHERE status NOT IN ('cancelled', 'returned')), 0)::NUMERIC(14, 2) AS gross_revenue
             FROM orders
             GROUP BY source_channel
             ORDER BY total_orders DESC;
@@ -142,7 +142,7 @@ def ensure_schema_and_catalog():
             LEFT JOIN orders o
                 ON o.customer_id = c.customer_id
                AND o.source_channel = c.channel
-               AND o.status != 'cancelled'
+               AND o.status NOT IN ('cancelled', 'returned')
             GROUP BY c.channel
             ORDER BY c.channel;
             """

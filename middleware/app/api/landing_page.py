@@ -7,7 +7,10 @@ from app.core.config import settings
 from app.core.catalog import get_product_by_sku, get_catalog_summary
 from app.core.redis_client import check_and_set_dedup
 from app.core.rabbitmq_client import publish_order_event
-from app.services.bronze_service import save_to_bronze
+from app.services.inventory_service import (
+    InsufficientStockError,
+    save_landing_order_with_stock_guard,
+)
 from app.schemas.order import LandingPageOrderIn, InboundResponse
 
 router = APIRouter(prefix="/landing-page", tags=["Landing Page Ingestion"])
@@ -86,12 +89,21 @@ def receive_landing_page_order(order: LandingPageOrderIn):
         "validated_total_amount": total_amount,
     }
 
-    # Lưu trữ Tầng Bronze (PostgreSQL raw_orders)
+    # Kiểm tra tồn kho có khóa SKU (chống âm kho đồng thời) và lưu Bronze nguyên tử
     try:
-        raw_order_id = save_to_bronze(
-            source_channel="landing_page",
+        raw_order_id = save_landing_order_with_stock_guard(
             source_order_id=source_order_id,
-            raw_payload=raw_dict
+            raw_payload=raw_dict,
+            validated_items=validated_items,
+        )
+    except InsufficientStockError as stock_err:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "INSUFFICIENT_STOCK",
+                "message": str(stock_err),
+                "shortages": stock_err.shortages,
+            },
         )
     except Exception as e:
         print(f"[-] [LOI LUU BRONZE]: {str(e)}")

@@ -20,6 +20,7 @@ mock_app = FastAPI(
 # Lưu trữ bộ nhớ tạm mô phỏng DB của VietShip
 DB_ORDERS = {}
 SEEN_IDEMPOTENCY_KEYS = {}
+SEEN_BATCH_KEYS = {}
 
 
 class OrderItem(BaseModel):
@@ -38,6 +39,26 @@ class CreateOrderPayload(BaseModel):
     note: Optional[str] = None
     items: List[OrderItem]
     total_amount: float
+
+
+class BatchParcelPayload(CreateOrderPayload):
+    parcel_key: str
+    order_codes: List[str] = []
+
+
+class CreateBatchPayload(BaseModel):
+    batch_id: str
+    trigger: Optional[str] = "manual"
+    parcels: List[BatchParcelPayload]
+
+
+def _next_vietship_ids() -> tuple[str, str, str]:
+    now = datetime.now()
+    now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    while True:
+        vs_id = f"VS_{now.strftime('%y%m%d%H%M%S')}_{secrets.token_hex(2).upper()}"
+        if vs_id not in DB_ORDERS:
+            return vs_id, f"VNPOST_{vs_id}", now_str
 
 
 @mock_app.get("/api/health")
@@ -67,10 +88,7 @@ def create_order(
             }
 
     # Sinh mã đơn mới theo thời gian + ngẫu nhiên (chống trùng sau restart)
-    now = datetime.now()
-    vietship_order_id = f"VS_{now.strftime('%y%m%d%H%M%S')}_{secrets.token_hex(2).upper()}"
-    tracking_code = f"VNPOST_{vietship_order_id}"
-    now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    vietship_order_id, tracking_code, now_str = _next_vietship_ids()
     record = {
         "vietship_order_id": vietship_order_id,
         "tracking_code": tracking_code,
@@ -94,16 +112,56 @@ def create_order(
         else "Không có sản phẩm"
     )
 
-    print("\n" + "=" * 70)
-    print(f"[VIETSHIP MOCK] NHAN DON HANG MOI THANH CONG")
-    print(f"   * Ma don VietShip:  {vietship_order_id} | Van don: {tracking_code}")
-    print(f"   * Kenh ban hang:    {payload.source_channel.upper()} ({payload.source_order_id})")
-    print(f"   * Khach hang:       {payload.customer_name} - SDT: {payload.customer_phone}")
-    print(f"   * Dia chi giao:     {payload.shipping_address}, {payload.shipping_city}")
-    print(f"   * San pham (SKU):   {items_summary}")
-    print(f"   * Tong tien COD:    {payload.total_amount:,.0f} VND")
-    print("=" * 70 + "\n")
+    print(
+        f"[VIETSHIP MOCK] +1 don | {vietship_order_id} ({tracking_code}) | "
+        f"{payload.source_channel.upper()} {payload.source_order_id} | {items_summary} | "
+        f"{payload.total_amount:,.0f} VND"
+    )
 
+    return response_data
+
+
+@mock_app.post("/api/v1/orders/batch", status_code=status.HTTP_201_CREATED)
+def create_order_batch(
+    payload: CreateBatchPayload,
+    idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key")
+):
+    """Tiếp nhận lô đơn gom theo khung giờ Cut-off (Idempotent theo X-Idempotency-Key / batch_id)."""
+    key = idempotency_key or payload.batch_id
+    if key in SEEN_BATCH_KEYS:
+        cached = SEEN_BATCH_KEYS[key]
+        return {**cached, "status": "duplicate_prevented"}
+
+    results = []
+    for parcel in payload.parcels:
+        vs_id, tracking_code, now_str = _next_vietship_ids()
+        DB_ORDERS[vs_id] = {
+            "vietship_order_id": vs_id,
+            "tracking_code": tracking_code,
+            "batch_id": payload.batch_id,
+            "order_codes": parcel.order_codes,
+            "received_at": now_str,
+            "payload": parcel.model_dump(),
+        }
+        results.append({
+            "parcel_key": parcel.parcel_key,
+            "order_codes": parcel.order_codes,
+            "order_id": vs_id,
+            "tracking_code": tracking_code,
+            "created_at": now_str,
+        })
+
+    response_data = {
+        "status": "success",
+        "batch_id": payload.batch_id,
+        "parcel_count": len(results),
+        "results": results,
+    }
+    SEEN_BATCH_KEYS[key] = response_data
+    print(
+        f"[VIETSHIP MOCK] BATCH {payload.batch_id} ({payload.trigger}) | "
+        f"{len(results)} kien | ma van don: {', '.join(r['tracking_code'] for r in results)}"
+    )
     return response_data
 
 

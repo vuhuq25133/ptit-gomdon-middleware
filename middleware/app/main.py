@@ -9,12 +9,16 @@ from app.core.config import settings
 from app.core.database import get_db_pool, ensure_schema_and_catalog
 from app.core.catalog import PRODUCT_CATALOG
 from app.core.rabbitmq_client import init_rabbitmq_topology, replay_dlq_messages
+from app.services.batch_dispatcher import (
+    dispatch_pending_batch,
+    express_push_order,
+    get_pending_batch_summary,
+)
 from app.services.draft_context_service import (
     clear_draft_context,
     load_draft_context,
     resolve_draft_conflict,
 )
-from app.services.vietship_service import push_order_to_vietship
 from app.api.inbound import router as inbound_router
 # Đảm bảo UTF-8
 if hasattr(sys.stdout, "reconfigure"):
@@ -49,7 +53,7 @@ SCHEMA_GROUPS = [
     ("[5. TikTok]", (
         "TikTokReadyOrder", "TikTokRecipientAddress", "TikTokLineItem", "TikTokPayment", "TikTokWebhookResponse",
     )),
-    ("[Internal]", ("ResolveConflictPayload",)),
+    ("[Internal]", ("BatchDispatchPayload", "ResolveConflictPayload")),
     ("[System]", ("HTTPValidationError", "ValidationError")),
 ]
 def custom_openapi():
@@ -123,10 +127,32 @@ def admin_replay_dlq():
     }
 
 
+class BatchDispatchPayload(BaseModel):
+    trigger: str = "manual"
+
+
+@app.get("/internal/batches/pending-summary", tags=["Internal - Gom đợt VietShip"])
+def internal_get_pending_batch_summary():
+    """Thống kê đơn MXH chờ gom đợt, dự kiến gộp kiện cùng khách và đếm ngược Cut-off."""
+    return get_pending_batch_summary()
+
+
+@app.post("/internal/batches/dispatch", tags=["Internal - Gom đợt VietShip"])
+def internal_dispatch_batch(payload: BatchDispatchPayload = BatchDispatchPayload()):
+    """Gom các đơn processing cùng khách + địa chỉ và đẩy theo lô sang VietShip."""
+    return dispatch_pending_batch(trigger=payload.trigger)
+
+
+@app.post("/internal/orders/{order_code}/express-push", tags=["Internal - Đồng bộ VietShip"])
+def internal_express_push_order(order_code: str):
+    """Đẩy Hỏa tốc 1 đơn ngoài khung giờ Cut-off (khóa SKIP LOCKED + báo vận đơn FIFO)."""
+    return express_push_order(order_code)
+
+
 @app.post("/internal/orders/{order_code}/push-vietship", tags=["Internal - Đồng bộ VietShip"])
 def internal_push_order_to_vietship(order_code: str):
-    """Endpoint nội bộ cho Web Hub BFF gọi đẩy đơn Facebook / Zalo sang VietShip"""
-    return push_order_to_vietship(order_code)
+    """Alias tương thích cũ — trỏ về cùng cửa đẩy Hỏa tốc an toàn."""
+    return express_push_order(order_code)
 
 
 class ResolveConflictPayload(BaseModel):

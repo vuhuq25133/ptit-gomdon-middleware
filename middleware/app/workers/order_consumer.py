@@ -1,5 +1,6 @@
 import json
 import sys
+import threading
 import time
 
 # Đảm bảo UTF-8 trên Windows console
@@ -11,6 +12,8 @@ if hasattr(sys.stderr, "reconfigure"):
 from app.core.config import settings
 from app.core.rabbitmq_client import get_rabbitmq_connection, init_rabbitmq_topology
 from app.services.bronze_service import update_bronze_status
+from app.services.notification_service import send_tracking_notification
+from app.workers.batch_scheduler import start_batch_scheduler_thread
 
 # Import các handlers chuyên biệt theo từng kênh
 from app.workers.handlers.landing_page_handler import handle_landing_page_order
@@ -93,24 +96,81 @@ def process_order_message(ch, method, properties, body):
         ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 
+def process_notification_message(ch, method, properties, body):
+    """Tiêu thụ notifications.outbound.queue theo thứ tự FIFO + nhịp Pacing (Bulkhead)."""
+    try:
+        data = json.loads(body.decode("utf-8"))
+        max_attempts = len(RETRY_DELAYS) + 1
+        for attempt in range(1, max_attempts + 1):
+            try:
+                send_tracking_notification(data, raise_on_retryable=True)
+                break
+            except Exception as err:
+                if attempt <= len(RETRY_DELAYS):
+                    delay = RETRY_DELAYS[attempt - 1]
+                    print(f"[!] [NOTIFY RETRY {attempt}/{len(RETRY_DELAYS)}] {err} -> thu lai sau {delay}s")
+                    _sleep_preserving_heartbeat(ch, delay)
+                else:
+                    raise err
+
+        ch.basic_ack(delivery_tag=method.delivery_tag)
+        if settings.NOTIFY_PACING_SECONDS > 0:
+            _sleep_preserving_heartbeat(ch, settings.NOTIFY_PACING_SECONDS)
+    except Exception as exc:
+        print(f"[-] [NOTIFY LOI -> DLQ ({settings.DLQ_QUEUE_NAME})]: {exc}")
+        ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
+
+
+def _start_notify_consumer_thread(stop_event: threading.Event) -> threading.Thread:
+    """Chạy luồng riêng tiêu thụ notifications.outbound.queue (FIFO) để không cản luồng inbound."""
+    def _run():
+        while not stop_event.is_set():
+            conn = None
+            try:
+                conn = get_rabbitmq_connection()
+                ch = conn.channel()
+                ch.basic_qos(prefetch_count=1)
+                ch.basic_consume(
+                    queue=settings.NOTIFY_QUEUE_NAME,
+                    on_message_callback=process_notification_message,
+                    auto_ack=False,
+                )
+                print(f"[*] [NOTIFY WORKER] Lang nghe FIFO {settings.NOTIFY_QUEUE_NAME} (pacing={settings.NOTIFY_PACING_SECONDS}s)")
+                ch.start_consuming()
+            except Exception as exc:
+                if not stop_event.is_set():
+                    print(f"[!] [NOTIFY WORKER] Mat ket noi RabbitMQ ({exc}), thu lai sau 3s...")
+                    stop_event.wait(3)
+            finally:
+                if conn and not conn.is_closed:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+
+    t = threading.Thread(target=_run, name="notify-fifo-consumer", daemon=True)
+    t.start()
+    return t
+
+
 def start_worker():
-    """Khởi động tiến trình lắng nghe thông điệp từ RabbitMQ"""
+    """Khởi động tiến trình lắng nghe thông điệp từ RabbitMQ + lịch cắt đợt tự động."""
     print("=" * 70)
     print("🚀 [ASYNC WORKER] KHOI DONG TIEN TRINH TIEU THU THONG DIEP RABBITMQ...")
     print(f"   * Exchange: {settings.EXCHANGE_NAME}")
-    print(f"   * Queue:    {settings.QUEUE_NAME}")
-    print(f"   * Channels: {', '.join(CHANNEL_HANDLERS.keys())}")
+    print(f"   * Inbound:  {settings.QUEUE_NAME} ({', '.join(CHANNEL_HANDLERS.keys())})")
+    print(f"   * Outbound: {settings.NOTIFY_QUEUE_NAME} (FIFO pacing={settings.NOTIFY_PACING_SECONDS}s)")
     print("=" * 70)
 
-    # Đảm bảo Exchange và Queue đã tồn tại
     init_rabbitmq_topology()
+
+    stop_event = threading.Event()
+    _start_notify_consumer_thread(stop_event)
+    start_batch_scheduler_thread(stop_event)
 
     conn = get_rabbitmq_connection()
     ch = conn.channel()
-
-    # Nhận tuần tự 1 message mỗi lần (prefetch_count=1)
     ch.basic_qos(prefetch_count=1)
-
     ch.basic_consume(
         queue=settings.QUEUE_NAME,
         on_message_callback=process_order_message,
@@ -122,6 +182,7 @@ def start_worker():
         ch.start_consuming()
     except KeyboardInterrupt:
         print("\n[!] Nhan lenh dung Worker tu nguoi dung. Dang dong ket noi...")
+        stop_event.set()
         ch.stop_consuming()
         conn.close()
         print("[+] Worker da dung an toan!")

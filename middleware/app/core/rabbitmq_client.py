@@ -51,6 +51,11 @@ def init_rabbitmq_topology():
         exchange=settings.DLX_EXCHANGE_NAME,
         routing_key="order.#"
     )
+    ch.queue_bind(
+        queue=settings.DLQ_QUEUE_NAME,
+        exchange=settings.DLX_EXCHANGE_NAME,
+        routing_key="notify.#"
+    )
 
     # Xây trạm phân loại hàng chính
     ch.exchange_declare(
@@ -63,31 +68,20 @@ def init_rabbitmq_topology():
     queue_args = {
         "x-dead-letter-exchange": settings.DLX_EXCHANGE_NAME
     }
-    try:
-        ch.queue_declare(
-            queue=settings.QUEUE_NAME,
-            durable=True,
-            arguments=queue_args
-        )
-    except pika.exceptions.ChannelClosedByBroker as err:
-        # Khai báo lại nếu queue cũ thiếu x-dead-letter-exchange (406)
-        if err.reply_code == 406:
-            ch = conn.channel()
-            ch.queue_delete(queue=settings.QUEUE_NAME, if_empty=True)
-            ch.queue_declare(
-                queue=settings.QUEUE_NAME,
-                durable=True,
-                arguments=queue_args
-            )
-        else:
-            raise
-
-    # Nối Main Queue với Main Exchange theo routing pattern order.#
-    ch.queue_bind(
-        queue=settings.QUEUE_NAME,
-        exchange=settings.EXCHANGE_NAME,
-        routing_key="order.#"
-    )
+    for q_name, r_key in (
+        (settings.QUEUE_NAME, "order.#"),
+        (settings.NOTIFY_QUEUE_NAME, "notify.#"),
+    ):
+        try:
+            ch.queue_declare(queue=q_name, durable=True, arguments=queue_args)
+        except pika.exceptions.ChannelClosedByBroker as err:
+            if err.reply_code == 406:
+                ch = conn.channel()
+                ch.queue_delete(queue=q_name, if_empty=True)
+                ch.queue_declare(queue=q_name, durable=True, arguments=queue_args)
+            else:
+                raise
+        ch.queue_bind(queue=q_name, exchange=settings.EXCHANGE_NAME, routing_key=r_key)
 
     conn.close()
 
@@ -97,11 +91,11 @@ def init_rabbitmq_topology():
 
 
 def publish_order_event(routing_key: str, message_dict: dict) -> bool:
-    """Publish thông điệp đơn hàng vào RabbitMQ Exchange qua kết nối đang mở sẵn"""
+    """Publish thông điệp vào RabbitMQ Exchange qua kết nối đang mở sẵn."""
     global _publisher_conn, _publisher_ch
     body = json.dumps(message_dict, ensure_ascii=False).encode("utf-8")
     properties = pika.BasicProperties(
-        delivery_mode=pika.DeliveryMode.Persistent,  # Đảm bảo tin nhắn lưu vào đĩa (durable)
+        delivery_mode=pika.DeliveryMode.Persistent,
         content_type="application/json"
     )
 
@@ -115,7 +109,6 @@ def publish_order_event(routing_key: str, message_dict: dict) -> bool:
                 properties=properties
             )
         except Exception:
-            # Tự mở lại kết nối nếu bị ngắt đột ngột
             _publisher_conn = None
             _publisher_ch = None
             ch = get_publisher_channel()
@@ -127,6 +120,11 @@ def publish_order_event(routing_key: str, message_dict: dict) -> bool:
             )
 
     return True
+
+
+def publish_notification_event(message_dict: dict) -> bool:
+    """Đẩy sự kiện báo vận đơn vào hàng đợi notifications.outbound.queue (FIFO)."""
+    return publish_order_event(settings.NOTIFY_ROUTING_KEY, message_dict)
 
 
 def replay_dlq_messages() -> dict:
@@ -146,13 +144,19 @@ def replay_dlq_messages() -> dict:
             break
 
         # Lấy lại routing_key gốc từ lịch sử x-death của RabbitMQ (nếu có)
-        routing_key = "order.replay"
+        routing_key = None
         if header_frame and header_frame.headers and "x-death" in header_frame.headers:
             x_death = header_frame.headers["x-death"]
             if isinstance(x_death, list) and len(x_death) > 0:
                 routing_keys = x_death[0].get("routing-keys", [])
                 if routing_keys:
                     routing_key = routing_keys[0]
+        if not routing_key:
+            try:
+                probe = json.loads(body.decode("utf-8"))
+                routing_key = settings.NOTIFY_ROUTING_KEY if probe.get("tracking_code") and not probe.get("raw_order_id") else "order.replay"
+            except Exception:
+                routing_key = "order.replay"
 
         # Bắn lại gói tin về Main Exchange
         properties = pika.BasicProperties(

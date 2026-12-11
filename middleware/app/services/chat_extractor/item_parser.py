@@ -1,0 +1,231 @@
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.core.catalog import (
+    BASE_PRODUCTS,
+    DEFAULT_MODEL_BY_CATEGORY,
+    PRODUCT_CATALOG,
+    SIZES,
+)
+from app.services.chat_extractor.constants import (
+    CATEGORY_KEYWORDS_MAP,
+    PHONE_REGEX,
+    is_cancel_or_negative_intent,
+)
+
+
+def _normalize_size_token(raw: str) -> Optional[str]:
+    sz = raw.upper()
+    if sz == "2XL":
+        return "XXL"
+    return sz if sz in SIZES else None
+
+
+def _extract_size_from_clause(clause_lower: str, default_size: Optional[str] = "L") -> Optional[str]:
+    """Bóc tách size S/M/L/XL/XXL; trả về default_size (có thể None ở chế độ Delta)."""
+    explicit = re.search(r"\b(?:size|sz|cỡ|co)\s*[:\-]?\s*(xxl|2xl|xl|s|m|l)\b", clause_lower)
+    if explicit:
+        return _normalize_size_token(explicit.group(1))
+    bare = re.search(r"\b(xxl|2xl|xl|s|m|l)\b", clause_lower)
+    if bare:
+        return _normalize_size_token(bare.group(1))
+    return default_size
+
+
+def _extract_quantity_from_clause(clause_lower: str, default_qty: Optional[int] = 1) -> Optional[int]:
+    """Bóc tách số lượng; trả về default_qty (có thể None ở chế độ Delta)."""
+    cleaned = re.sub(r"\b(?:size|sz|cỡ|co)\s*(?:xxl|2xl|xl|s|m|l|30|31|32)\b", "", clause_lower)
+    cleaned = re.sub(PHONE_REGEX, "", cleaned)
+
+    qty_match = re.search(
+        r"\b(\d{1,2})\s*(?:áo|ao|cái|cai|chiếc|chiec|quần|quan|bộ|bo|hộp|sp|mẫu|mau|hoodie|shirt|tee|jersey|jacket|longsleeve|windbreaker)\b",
+        cleaned,
+    )
+    if qty_match:
+        return max(1, int(qty_match.group(1)))
+
+    qty_x = re.search(r"\b[xX×]\s*(\d{1,2})\b|\b(\d{1,2})\s*[xX×]\b", cleaned)
+    if qty_x:
+        val = int(qty_x.group(1) or qty_x.group(2))
+        if 1 <= val <= 50:
+            return val
+
+    qty_action = re.search(
+        r"(?:đặt|dat|lấy|lay|mua|ship|cho|thêm|them|sửa|sua|đổi|doi|tăng|tang|giảm|giam)\s+(?:(?:mình|minh|em|anh|chị|chi|shop|thành|thanh|lên|len)\s+)?(\d{1,2})\b",
+        cleaned,
+    )
+    if qty_action:
+        return max(1, int(qty_action.group(1)))
+
+    leading_qty = re.match(r"^\s*(\d{1,2})\s+(?!(?:size|sz|sđt|sdt|đường|phố|ngõ|quận|phường)\b)[a-zA-ZÀ-ỹ\"]", cleaned)
+    if leading_qty:
+        val = int(leading_qty.group(1))
+        if 1 <= val <= 50:
+            return val
+    return default_qty
+
+
+def _has_product_mention(text_lower: str) -> bool:
+    if re.search(r"\bAW-[A-Z0-9]+-[A-Z0-9]+\b", text_lower.upper()):
+        return True
+    for base in BASE_PRODUCTS:
+        kws = [base["name"].lower().replace('"', "")] + [k.lower() for k in base.get("keywords", [])]
+        if any(kw in text_lower for kw in kws):
+            return True
+    for _, kw_list in CATEGORY_KEYWORDS_MAP:
+        if any(re.search(r"\b" + re.escape(k) + r"\b", text_lower) for k in kw_list):
+            return True
+    return bool(re.search(r"\b(?:áo|ao)\b", text_lower))
+
+
+def _build_item(
+    sku: str,
+    quantity: int,
+    base_code: Optional[str] = None,
+    size: Optional[str] = None,
+    qty_explicit: bool = True,
+    is_generic: bool = False,
+) -> Dict[str, Any]:
+    meta = PRODUCT_CATALOG[sku]
+    return {
+        "base_code": base_code or sku.rsplit("-", 1)[0],
+        "sku": sku,
+        "size": size if size is not None else meta.get("size"),
+        "name": meta["name"],
+        "quantity": quantity,
+        "qty_explicit": qty_explicit,
+        "is_generic": is_generic,
+        "price": meta["price"],
+        "unit_price": meta["price"],
+    }
+
+
+def _build_unsized_item(base: Dict[str, Any], quantity: int, qty_explicit: bool, is_generic: bool = False) -> Dict[str, Any]:
+    """Tạo item chưa chọn size (sku=None, giữ giá mẫu để hiện preview trên Cột 3)."""
+    return {
+        "base_code": base["code"],
+        "sku": None,
+        "size": None,
+        "name": f"{base['name']} (Chưa chọn size)",
+        "quantity": quantity,
+        "qty_explicit": qty_explicit,
+        "is_generic": is_generic,
+        "price": base["price"],
+        "unit_price": base["price"],
+    }
+
+
+def _find_base_by_code(code: str) -> Optional[Dict[str, Any]]:
+    return next((b for b in BASE_PRODUCTS if b["code"] == code), None)
+
+
+def _match_product_base(clause: str, clause_lower: str) -> Tuple[Optional[str], Optional[str], bool]:
+    """Trả về (base_code, explicit_sku_with_size, is_generic) nếu khớp sản phẩm."""
+    sku_direct = re.search(r"\b(AW-[A-Z0-9]+-[A-Z0-9]+(?:-(?:XXL|XL|S|M|L))?)\b", clause.upper())
+    if sku_direct:
+        raw_code = sku_direct.group(1)
+        if raw_code in PRODUCT_CATALOG:
+            return raw_code.rsplit("-", 1)[0], raw_code, False
+        if _find_base_by_code(raw_code):
+            return raw_code, None, False
+
+    best_base, best_len = None, 0
+    for base in BASE_PRODUCTS:
+        all_kws = [base["name"].lower().replace('"', "")] + [k.lower() for k in base.get("keywords", [])]
+        for kw in all_kws:
+            if kw in clause_lower and len(kw) > best_len:
+                best_base, best_len = base, len(kw)
+    if best_base:
+        return best_base["code"], None, False
+
+    for cat_key, kw_list in CATEGORY_KEYWORDS_MAP:
+        if any(re.search(r"\b" + re.escape(k) + r"\b", clause_lower) for k in kw_list):
+            return DEFAULT_MODEL_BY_CATEGORY[cat_key], None, False
+
+    if re.search(r"\b(?:áo|ao)\b", clause_lower):
+        return DEFAULT_MODEL_BY_CATEGORY["shirt"], None, True
+    return None, None, False
+
+
+def _extract_single_clause_item(clause: str, require_explicit_size: bool = False) -> Optional[Dict[str, Any]]:
+    """Bóc tách 1 dòng sản phẩm từ 1 mệnh đề con."""
+    clause_lower = clause.lower().strip()
+    if not clause_lower or is_cancel_or_negative_intent(clause_lower):
+        return None
+    if re.match(r"^(?:đ/c|đc|địa chỉ|dia chi|sđt|sdt)\b", clause_lower):
+        return None
+
+    product_part = re.split(
+        r"\b(?:đ/c|đc|địa chỉ|dia chi|giao\s+(?:đến|về|qua)?|ship\s+(?:đến|về|qua)|về\s+\d)\b",
+        clause, maxsplit=1, flags=re.IGNORECASE,
+    )[0]
+    product_lower = product_part.lower().strip() or clause_lower
+
+    base_code, direct_sku, is_generic = _match_product_base(product_part, product_lower)
+    if not base_code:
+        return None
+
+    raw_qty = _extract_quantity_from_clause(product_lower, default_qty=None)
+    qty = raw_qty if raw_qty is not None else 1
+    qty_explicit = raw_qty is not None
+
+    if direct_sku:
+        return _build_item(direct_sku, qty, base_code=base_code, qty_explicit=qty_explicit, is_generic=False)
+
+    size = _extract_size_from_clause(product_lower, default_size=None if require_explicit_size else "L")
+    if size and f"{base_code}-{size}" in PRODUCT_CATALOG:
+        return _build_item(f"{base_code}-{size}", qty, base_code=base_code, size=size, qty_explicit=qty_explicit, is_generic=is_generic)
+
+    base = _find_base_by_code(base_code)
+    return _build_unsized_item(base, qty, qty_explicit=qty_explicit, is_generic=is_generic) if base else None
+
+
+def extract_items(text: str, require_explicit_size: bool = False) -> List[Dict[str, Any]]:
+    """Bóc tách danh sách sản phẩm (hỗ trợ nhiều mặt hàng trong 1 câu chat)."""
+    if not text or is_cancel_or_negative_intent(text):
+        return []
+
+    clauses = re.split(r"\s+(?:và|va|với|voi|kèm|kem|\+)\s+|;|\n", text)
+    extracted_list: List[Dict[str, Any]] = []
+    for clause in clauses:
+        item = _extract_single_clause_item(clause, require_explicit_size=require_explicit_size)
+        if not item:
+            continue
+        existing = next(
+            (x for x in extracted_list if x["base_code"] == item["base_code"] and x["size"] == item["size"]),
+            None,
+        )
+        if existing:
+            existing["quantity"] += item["quantity"]
+        else:
+            extracted_list.append(item)
+    return extracted_list
+
+
+def _extract_standalone_size(text: str, has_address: bool = False) -> Optional[str]:
+    """Bóc tách size rời (VD: 'size XL', 'sz M nha', 'XL')."""
+    t = text.lower().strip()
+    if "?" in t:
+        return None
+    explicit = re.search(r"\b(?:size|sz|cỡ|co)\s*[:\-]?\s*(xxl|2xl|xl|s|m|l)\b", t)
+    if explicit:
+        return _normalize_size_token(explicit.group(1))
+    if not has_address and len(re.findall(r"[a-zA-Z0-9À-ỹ]+", t)) <= 4:
+        bare = re.search(r"\b(xxl|2xl|xl|s|m|l)\b", t)
+        if bare:
+            return _normalize_size_token(bare.group(1))
+    return None
+
+
+def _extract_standalone_qty(text: str, has_phone: bool, has_address: bool) -> Optional[int]:
+    """Bóc tách số lượng rời (VD: '2 cái', 'x2', '2')."""
+    if has_phone or has_address or "?" in text:
+        return None
+    t = text.lower().strip()
+    qty = _extract_quantity_from_clause(t, default_qty=None)
+    if qty is not None:
+        return qty
+    bare = re.match(r"^\s*(\d{1,2})\s*(?:nhé|nha|nhe|ạ|a)?\s*$", t)
+    if bare and 1 <= int(bare.group(1)) <= 50:
+        return int(bare.group(1))
+    return None
