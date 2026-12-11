@@ -104,21 +104,30 @@ if (-not $workerRunning) {
     $tabs += @{ Title = "Worker (MQ)"; Dir = $MwDir; Cmd = "& '.\.venv\Scripts\python.exe' -m app.workers.order_consumer" }
 } else { Write-Host "  [SKIP] Worker order_consumer da chay san" -ForegroundColor DarkGray }
 
+$nodeDir = $null
+$nodeCmd = Get-Command node.exe -ErrorAction SilentlyContinue
+if ($nodeCmd) {
+    $nodeDir = Split-Path $nodeCmd.Source -Parent
+} elseif (Test-Path "C:\Program Files\nodejs\node.exe") {
+    $nodeDir = "C:\Program Files\nodejs"
+}
+$nodePrefix = if ($nodeDir) { "`$env:PATH = '$nodeDir;' + `$env:PATH; " } else { "" }
+
 if (-not $NoZalo -and (Test-Path $ZaloDir)) {
     if (-not (Test-PortOpen 5000)) {
-        $tabs += @{ Title = "Zalo :5000"; Dir = $ZaloDir; Cmd = "npm start" }
+        $tabs += @{ Title = "Zalo :5000"; Dir = $ZaloDir; Cmd = "${nodePrefix}npm start" }
     } else { Write-Host "  [SKIP] Zalo Bridge :5000 da chay san" -ForegroundColor DarkGray }
 }
 
 if ($hasWebBe) {
     if (-not (Test-PortOpen 4000)) {
-        $tabs += @{ Title = "Web BFF :4000"; Dir = $BeDir; Cmd = "npm run dev" }
+        $tabs += @{ Title = "Web BFF :4000"; Dir = $BeDir; Cmd = "${nodePrefix}npm run dev" }
     } else { Write-Host "  [SKIP] Web BFF :4000 da chay san" -ForegroundColor DarkGray }
 } else { Write-Host "  [WARN] Khong thay thu muc ptit-gomdon-web\backend (bo qua Web BFF)" -ForegroundColor Yellow }
 
 if ($hasWebFe) {
     if (-not (Test-PortOpen 3000)) {
-        $tabs += @{ Title = "Web FE :3000"; Dir = $FeDir; Cmd = "npm run dev" }
+        $tabs += @{ Title = "Web FE :3000"; Dir = $FeDir; Cmd = "${nodePrefix}npm run dev" }
     } else { Write-Host "  [SKIP] Web FE :3000 da chay san" -ForegroundColor DarkGray }
 } else { Write-Host "  [WARN] Khong thay thu muc ptit-gomdon-web\frontend (bo qua Web FE)" -ForegroundColor Yellow }
 
@@ -133,18 +142,19 @@ if (-not $NoTunnel) {
 }
 
 if ($tabs.Count -gt 0) {
+    $psExe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     $wtCmd = Get-Command wt.exe -ErrorAction SilentlyContinue
     if ($wtCmd) {
         $wtSegments = @()
         foreach ($t in $tabs) {
-            $escapedCmd = $t.Cmd.Replace('"', '\"')
-            $wtSegments += "new-tab --title `"$($t.Title)`" -d `"$($t.Dir)`" powershell -NoExit -Command `"$escapedCmd`""
+            $escapedCmd = $t.Cmd.Replace('"', '\"').Replace(';', '\;')
+            $wtSegments += "new-tab --title `"$($t.Title)`" -d `"$($t.Dir)`" -- `"$psExe`" -NoExit -Command `"$escapedCmd`""
         }
         $wtArgs = "-w GomDonHub " + ($wtSegments -join " ; ")
         Start-Process -FilePath $wtCmd.Source -ArgumentList $wtArgs
     } else {
         foreach ($t in $tabs) {
-            Start-Process -FilePath "powershell.exe" -WorkingDirectory $t.Dir -ArgumentList @("-NoExit", "-Command", $t.Cmd)
+            Start-Process -FilePath $psExe -WorkingDirectory $t.Dir -ArgumentList @("-NoExit", "-Command", $t.Cmd)
         }
     }
 }

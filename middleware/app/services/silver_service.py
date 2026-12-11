@@ -38,6 +38,21 @@ def normalize_or_isolate_phone(
     return f"{ch_tag}*{digits_tail}#{hash_hex}"[:20]
 
 
+def validate_marketplace_phone(raw_phone: str) -> str:
+    """Chuẩn hóa SĐT sàn TMĐT: cho qua SĐT bị che '*' (<=20 ký tự) hoặc chuẩn hóa 10 số VN."""
+    cleaned = (raw_phone or "").strip()
+    if not cleaned:
+        raise ValueError("Thiếu số điện thoại giao hàng hợp lệ")
+    if "*" in cleaned:
+        if len(cleaned) > 20 or not re.search(r"\d", cleaned):
+            raise ValueError("Số điện thoại bị che không hợp lệ (tối đa 20 ký tự và có chứa chữ số)")
+        return cleaned
+    phone = extract_phone(cleaned)
+    if phone is None:
+        raise ValueError("Thiếu số điện thoại giao hàng hợp lệ")
+    return phone
+
+
 def resolve_standard_sku(source_channel: str, source_sku: str, cur=None) -> str:
     """Quy tắc nghiệp vụ #2: 'Một sản phẩm - Một mã SKU chuẩn duy nhất'."""
     raw_sku = (source_sku or "").strip()
@@ -174,7 +189,7 @@ def get_customer_id_by_identity(channel: str, identity_value: str) -> Optional[i
 
 
 def get_customer_by_id(customer_id: int) -> Optional[Dict[str, Any]]:
-    """Tra cứu hồ sơ khách hàng theo customer_id (dùng khi khách quen đặt đơn mới không lặp lại SĐT - Task A.1)"""
+    """Tra cứu hồ sơ khách hàng theo customer_id (khi khách quen đặt đơn mới không lặp lại SĐT)."""
     with get_db() as cur:
         cur.execute(
             "SELECT id, phone, full_name, shipping_address, shipping_city FROM customers WHERE id = %s;",

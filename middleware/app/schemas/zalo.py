@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 
 
 class ZaloWebhookPayload(BaseModel):
-    """Schema tiếp nhận sự kiện tin nhắn Zalo (Giai đoạn 3 - Task Zalo-2)."""
+    """Schema tiếp nhận sự kiện tin nhắn Zalo."""
     event_name: Optional[str] = Field(default="user_send_text", description="Tên sự kiện Zalo")
     message_id: Optional[str] = Field(default=None, description="Mã định danh tin nhắn Zalo (msgId)")
     sender_id: Optional[str] = Field(default=None, description="Zalo UID của khách hàng")

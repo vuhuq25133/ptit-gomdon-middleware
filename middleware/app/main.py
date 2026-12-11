@@ -1,13 +1,7 @@
 import sys
 import os
-
-# Đảm bảo UTF-8
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
-
 from fastapi import FastAPI, Query
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -22,10 +16,15 @@ from app.services.draft_context_service import (
 )
 from app.services.vietship_service import push_order_to_vietship
 from app.api.inbound import router as inbound_router
+# Đảm bảo UTF-8
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
 
 app = FastAPI(
     title=settings.APP_NAME,
-    description="Gateway Thu thập và Chuẩn hóa dữ liệu Đơn hàng Đa nền tảng (Đồ án PTIT)",
+    description="Gateway Thu thập và Chuẩn hóa dữ liệu Đơn hàng Đa nền tảng",
     version="2.0.0"
 )
 
@@ -37,6 +36,50 @@ if os.path.exists(static_dir):
 # Đăng ký các router tiếp nhận dữ liệu
 app.include_router(inbound_router)
 
+SCHEMA_GROUPS = [
+    ("[1. Landing Page]", ("LandingPageOrderIn", "CheckoutItemIn", "InboundResponse")),
+    ("[2. Facebook]", (
+        "FacebookWebhookPayload", "FacebookEntry", "FacebookMessagingEvent",
+        "FacebookSender", "FacebookRecipient", "FacebookMessageContent", "FacebookWebhookResponse",
+    )),
+    ("[3. Zalo]", ("ZaloWebhookPayload", "ZaloWebhookResponse")),
+    ("[4. Shopee]", (
+        "ShopeeReadyOrder", "ShopeeBuyer", "ShopeeAddress", "ShopeeOrderItem", "ShopeeWebhookResponse",
+    )),
+    ("[5. TikTok]", (
+        "TikTokReadyOrder", "TikTokRecipientAddress", "TikTokLineItem", "TikTokPayment", "TikTokWebhookResponse",
+    )),
+    ("[Internal]", ("ResolveConflictPayload",)),
+    ("[System]", ("HTTPValidationError", "ValidationError")),
+]
+def custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+    raw_schemas = schema.get("components", {}).get("schemas", {})
+    if raw_schemas:
+        ordered = {}
+        for prefix, names in SCHEMA_GROUPS:
+            for name in names:
+                if name in raw_schemas:
+                    entry = dict(raw_schemas[name])
+                    entry["title"] = f"{prefix} {name}"
+                    ordered[name] = entry
+        for name, entry in raw_schemas.items():
+            if name not in ordered:
+                ordered[name] = entry
+        schema["components"]["schemas"] = ordered
+    app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = custom_openapi
+
 
 @app.on_event("startup")
 def on_startup():
@@ -44,7 +87,7 @@ def on_startup():
     try:
         get_db_pool()
         ensure_schema_and_catalog()
-        print(f"[+] Hồ chứa PostgreSQL & Danh mục {len(PRODUCT_CATALOG)} SKU Alan Walker Store đã sẵn sàng!")
+        print(f"[+] Hồ chứa PostgreSQL & Danh mục {len(PRODUCT_CATALOG)} SKU AW Store đã sẵn sàng!")
     except Exception as e:
         print(f"[-] Cảnh báo: Chưa thể khởi tạo PostgreSQL Pool ({e})")
 

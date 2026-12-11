@@ -9,8 +9,8 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
      "keywords": ["walkers united team jersey", "walkers united", "team jersey", "united jersey"]},
     {"code": "AW-SHIRT-FPT", "name": "Faded Play T-shirt", "category": "shirt", "price": 331000.0,
      "keywords": ["faded play t-shirt", "faded play", "ao faded play"]},
-    {"code": "AW-SHIRT-WOWA", "name": "World Of Walker Anniversary T-Shirt", "category": "shirt", "price": 596000.0,
-     "keywords": ["world of walker anniversary", "anniversary t-shirt", "anniversary tee", "ao anniversary"]},
+    {"code": "AW-SHIRT-WOWA", "name": "WOW Anniversary T-Shirt", "category": "shirt", "price": 596000.0,
+     "keywords": ["wow anniversary t-shirt", "wow anniversary", "world of walker anniversary", "anniversary t-shirt", "anniversary tee", "ao anniversary"]},
     {"code": "AW-SHIRT-WRLS", "name": "WRL Speed Logo T-shirt", "category": "shirt", "price": 596000.0,
      "keywords": ["wrl speed logo t-shirt", "wrl speed logo", "speed logo t-shirt", "speed logo tee"]},
     {"code": "AW-SHIRT-SST", "name": "Springseeker Sports T-shirt", "category": "shirt", "price": 702000.0,
@@ -21,8 +21,8 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
      "keywords": ["rise of the drone", "rise of drone", "drone vintage t-shirt", "vintage t-shirt"]},
     {"code": "AW-SHIRT-ENCT", "name": "Encyclopedia T-shirt", "category": "shirt", "price": 768000.0,
      "keywords": ["encyclopedia t-shirt", "encyclopedia tee", "ao encyclopedia"]},
-    {"code": "AW-SHIRT-WOW97", "name": "World of Walker '97' Jersey", "category": "shirt", "price": 768000.0,
-     "keywords": ["world of walker 97 jersey", "97 jersey", "ao 97", "walker 97"]},
+    {"code": "AW-SHIRT-WOW97", "name": "WOW '97' Jersey", "category": "shirt", "price": 768000.0,
+     "keywords": ["wow 97 jersey", "wow 97", "world of walker 97 jersey", "97 jersey", "ao 97", "walker 97"]},
     {"code": "AW-SHIRT-W8HJ", "name": "Walker 8 Hockey Jersey", "category": "shirt", "price": 993000.0,
      "keywords": ["walker 8 hockey jersey", "8 hockey jersey", "hockey 8"]},
     {"code": "AW-SHIRT-W0HJ", "name": "Walker 0 Hockey Jersey", "category": "shirt", "price": 1297000.0,
@@ -39,8 +39,8 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
      "keywords": ["drone sketch t-shirt", "drone sketch", "ao drone sketch"]},
     {"code": "AW-SHIRT-UWT", "name": "Unite Walkers T-shirt", "category": "shirt", "price": 847000.0,
      "keywords": ["unite walkers t-shirt", "unite walkers", "walkers join"]},
-    {"code": "AW-SHIRT-WOWCT", "name": "World of Walker Core Tee", "category": "shirt", "price": 212000.0,
-     "keywords": ["world of walker core tee", "walker core tee", "core tee"]},
+    {"code": "AW-SHIRT-WOWCT", "name": "WOW Core Tee", "category": "shirt", "price": 212000.0,
+     "keywords": ["wow core tee", "world of walker core tee", "walker core tee", "core tee"]},
     {"code": "AW-SHIRT-WWFT", "name": "Walker Washed Fitted Tee", "category": "shirt", "price": 128000.0,
      "keywords": ["walker washed fitted tee", "washed fitted tee", "fitted tee", "1997 tee"]},
     {"code": "AW-SHIRT-EOTW", "name": "End Of The World T-Shirt", "category": "shirt", "price": 464000.0,
@@ -57,8 +57,8 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
      "keywords": ["tired 0 tee", "tired 0 t-shirt", 'tired "0" tee']},
     {"code": "AW-SHIRT-WGJ", "name": "Walker Gaming Jersey", "category": "shirt", "price": 662000.0,
      "keywords": ["walker gaming jersey", "gaming jersey", "ao gaming"]},
-    {"code": "AW-SHIRT-WOWST", "name": "World of Walker Skyline T-shirt", "category": "shirt", "price": 450000.0,
-     "keywords": ["world of walker skyline t-shirt", "skyline t-shirt", "skyline tee"]},
+    {"code": "AW-SHIRT-WOWST", "name": "WOW Skyline T-shirt", "category": "shirt", "price": 450000.0,
+     "keywords": ["wow skyline t-shirt", "world of walker skyline t-shirt", "skyline t-shirt", "skyline tee"]},
     {"code": "AW-SHIRT-98RJ", "name": "98' Replica Jersey", "category": "shirt", "price": 1165000.0,
      "keywords": ["98 replica jersey", "98' replica jersey", "replica jersey"]},
 
@@ -105,10 +105,10 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
      "keywords": ["tired 0 hoodie", 'tired "0" hoodie']},
     {"code": "AW-HOOD-WGH", "name": "Walker Gaming Hoodie", "category": "hoodie", "price": 794000.0,
      "keywords": ["walker gaming hoodie", "gaming hoodie"]},
-    {"code": "AW-HOOD-WOWSZ", "name": "World of Walker Skyline Zip Hoodie", "category": "hoodie", "price": 927000.0,
-     "keywords": ["skyline zip hoodie", "world of walker skyline zip hoodie"]},
-    {"code": "AW-HOOD-WOWSH", "name": "World Of Walker Skyline Hoodie", "category": "hoodie", "price": 847000.0,
-     "keywords": ["world of walker skyline hoodie", "skyline hoodie"]},
+    {"code": "AW-HOOD-WOWSZ", "name": "WOW Skyline Zip Hoodie", "category": "hoodie", "price": 927000.0,
+     "keywords": ["wow skyline zip hoodie", "skyline zip hoodie", "world of walker skyline zip hoodie"]},
+    {"code": "AW-HOOD-WOWSH", "name": "WOW Skyline Hoodie", "category": "hoodie", "price": 847000.0,
+     "keywords": ["wow skyline hoodie", "world of walker skyline hoodie", "skyline hoodie"]},
 
     # NHÓM LONGSLEEVE (Áo dài tay - 4 mẫu)
     {"code": "AW-LS-WRLL", "name": "WRL Logo Longsleeve", "category": "longsleeve", "price": 636000.0,
@@ -125,8 +125,8 @@ BASE_PRODUCTS: List[Dict[str, Any]] = [
      "keywords": ["core lv1 windbreaker", "windbreaker", "core lv1", "ao gio"]},
     {"code": "AW-JKT-TLSJ", "name": "The Legendary Sandstone Jacket", "category": "jacket", "price": 5134000.0,
      "keywords": ["the legendary sandstone jacket", "sandstone jacket", "legendary jacket", "red rocks jacket"]},
-    {"code": "AW-JKT-AWF1", "name": "Alan Walker F1 Stage Jacket", "category": "jacket", "price": 4341000.0,
-     "keywords": ["alan walker f1 stage jacket", "f1 stage jacket", "stage jacket", "f1 jacket"]},
+    {"code": "AW-JKT-AWF1", "name": "AW F1 Stage Jacket", "category": "jacket", "price": 4341000.0,
+     "keywords": ["aw f1 stage jacket", "alan walker f1 stage jacket", "f1 stage jacket", "stage jacket", "f1 jacket"]},
 ]
 
 # Mẫu mặc định cho từng loại áo khi khách không nêu mẫu cụ thể
@@ -149,7 +149,7 @@ def _default_initial_stock(sku: str, size: str) -> int:
 
 
 def build_product_catalog() -> Dict[str, Dict[str, Any]]:
-    """Sinh đúng 290 mã SKU gốc Alan Walker Store (58 mẫu x 5 size S, M, L, XL, XXL)."""
+    """Sinh đúng 290 mã SKU gốc AW Store (58 mẫu x 5 size S, M, L, XL, XXL)."""
     catalog: Dict[str, Dict[str, Any]] = {}
 
     for base in BASE_PRODUCTS:
@@ -180,7 +180,7 @@ def get_product_by_sku(sku: str) -> Optional[Dict[str, Any]]:
 
 
 def get_catalog_summary() -> Dict[str, Any]:
-    """Trả về toàn bộ 290 mã SKU gốc Alan Walker Store (kèm tồn kho khởi tạo) cho Landing Page & Web Hub"""
+    """Trả về toàn bộ 290 mã SKU gốc AW Store (kèm tồn kho khởi tạo) cho Landing Page & Web Hub"""
     all_skus = [
         {
             "sku": sku,

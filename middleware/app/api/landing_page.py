@@ -15,7 +15,7 @@ router = APIRouter(prefix="/landing-page", tags=["Landing Page Ingestion"])
 
 @router.get(
     "/catalog",
-    summary="Lấy danh mục sản phẩm Alan Walker Store (58 mẫu x 5 size = 290 SKU)"
+    summary="Lấy danh mục sản phẩm AW Store (58 mẫu x 5 size = 290 SKU)"
 )
 def get_landing_catalog():
     return get_catalog_summary()
