@@ -1,70 +1,98 @@
+from typing import Optional
+
 from app.services.bronze_service import update_bronze_status
+from app.services.chat_extractor import extract_message_delta, is_pure_inquiry
+from app.services.draft_context_service import (
+    empty_context,
+    load_draft_context,
+    materialize_items_for_silver,
+    merge_delta_into_context,
+    save_draft_context,
+    seed_context_from_silver_draft,
+)
+from app.services.facebook_service import fetch_facebook_user_profile
 from app.services.silver_service import (
-    get_or_create_customer,
     create_silver_order,
-    link_customer_identity,
-    get_customer_id_by_identity,
     get_customer_by_id,
+    get_customer_id_by_identity,
+    get_existing_draft_order,
     get_last_closed_order_time,
     get_or_create_conversation,
-    save_chat_message,
+    get_or_create_customer,
+    get_order_items,
     get_recent_customer_messages,
-    get_existing_draft_order,
-    update_silver_draft_order
+    link_customer_identity,
+    save_chat_message,
+    update_silver_draft_order,
 )
-from app.services.chat_extractor import extract_order_from_text
-from app.services.facebook_service import fetch_facebook_user_profile
 
 
-def _is_pure_inquiry(text: str) -> bool:
-    """Nhận diện câu hỏi tư vấn thuần túy (hỏi giá/size/còn hàng) để không tạo nhầm đơn mới khi khách quen chỉ hỏi"""
-    if not text:
-        return False
-    t = text.lower().strip()
-    if "?" in t:
-        return True
-    inquiry_markers = (
-        "bao nhiêu", "bao nhieu", "mấy tiền", "may tien",
-        "còn không", "con khong", "còn hàng", "con hang",
-        "form rộng", "form rong", "mặc vừa", "mac vua"
+def _has_context_payload(ctx: dict) -> bool:
+    return bool(
+        ctx.get("phone")
+        or ctx.get("shipping_address")
+        or ctx.get("items")
+        or ctx.get("pending_size")
+        or ctx.get("pending_qty")
+        or ctx.get("inquired_items")
+        or ctx.get("conflicts")
     )
-    buy_markers = (
-        "lấy ", "lay ", "đặt ", "dat ", "mua ", "ship ",
-        "gửi ", "gui ", "giao ", "chốt ", "chot ", "thêm ", "them "
-    )
-    return any(m in t for m in inquiry_markers) and not any(b in t for b in buy_markers)
+
+
+def _hydrate_context(
+    channel: str,
+    sender_id: str,
+    sender_name: Optional[str],
+    conv_id: int,
+    existing_cust: Optional[dict],
+    existing_draft: Optional[dict],
+) -> dict:
+    """Nạp phiên nháp từ Redis; tự khởi tạo lại khi qua chu kỳ đơn mới hoặc fallback PostgreSQL."""
+    ctx, redis_ok = load_draft_context(channel, sender_id)
+
+    # Đơn trong Redis đã đóng/hủy -> làm sạch ngữ cảnh sang chu kỳ đơn mới
+    if ctx and ctx.get("order_id") and (not existing_draft or ctx["order_id"] != existing_draft["id"]):
+        ctx = None
+
+    if ctx is None:
+        if existing_draft:
+            draft_items = get_order_items(existing_draft["id"]) if existing_draft.get("id") else []
+            ctx = seed_context_from_silver_draft(channel, sender_id, sender_name, existing_draft, draft_items)
+        else:
+            ctx = empty_context(channel, sender_id, sender_name)
+            # Fallback đọc lại lịch sử tin nhắn khi Redis tắt (F4)
+            if not redis_ok:
+                since = get_last_closed_order_time(existing_cust["id"], channel) if existing_cust else None
+                for prev_text in get_recent_customer_messages(conv_id, limit=6, since=since):
+                    merge_delta_into_context(ctx, extract_message_delta(prev_text), prev_text)
+
+    if sender_name:
+        ctx["sender_name"] = sender_name
+    if existing_cust and existing_cust.get("phone") and not ctx.get("phone"):
+        ctx["phone"] = existing_cust["phone"]
+    return ctx
+
+
+def _format_conflict_note(conflicts: list) -> str:
+    parts = []
+    for c in conflicts:
+        if c["field"] == "phone":
+            parts.append(f"Khách nhắn SĐT mới: {c['incoming']} — vui lòng xác nhận lại với khách trước khi chốt đơn.")
+        elif c["field"] == "address":
+            parts.append(f"Khách nhắn địa chỉ mới: {c['incoming']} — vui lòng xác nhận lại với khách trước khi chốt đơn.")
+    return " | ".join(parts)
 
 
 def process_social_chat_message(data: dict, default_channel: str = "facebook"):
-    """Hàm lõi dùng chung cho toàn bộ các kênh Social Chat (Facebook Messenger & Zalo - Task"""
+    """Xử lý hội thoại Social Chat (Facebook / Zalo) theo mô hình Stateful Slot-Filling."""
     channel = (data.get("source_channel") or default_channel).strip().lower()
-    channel_label = "ZALO" if channel == "zalo" else "FACEBOOK"
     channel_title = "Zalo" if channel == "zalo" else "Facebook"
-
     raw_order_id = data["raw_order_id"]
     source_order_id = data["source_order_id"]
     sender_id = str(data["sender_id"])
-    page_id = data.get("page_id", "ZALO_OA" if channel == "zalo" else "PAGE_DEFAULT")
     text = data.get("text", "")
 
-    print("\n" + "=" * 70)
-    print(f"💬 [WORKER {channel_label}] TIẾP NHẬN TIN NHẮN {channel_label} TỪ RABBITMQ")
-    print(f"   * Sender ID:  {sender_id}")
-    print(f"   * Kênh/Page:  {page_id}")
-    print(f"   * Nội dung:   {text}")
-
-    # Gọi module bóc tách tự động Regex
-    extracted = extract_order_from_text(text)
-    print(f"   * Kết quả bóc tách:")
-    print(f"     - Ý định:     {extracted.get('intent', 'order')}")
-    print(f"     - Có SĐT:     {extracted['has_phone']} ({extracted.get('phone')})")
-    print(f"     - Địa chỉ:    {extracted.get('shipping_address')} ({extracted.get('shipping_city')})")
-    print(f"     - Sản phẩm:   {len(extracted.get('items', []))} items")
-    print(f"     - Độ tin cậy: {extracted.get('confidence_score') * 100:.0f}%")
-
-    customer_id = None
-
-    # Lấy thông tin Nickname & Avatar theo kênh
+    delta = extract_message_delta(text)
     if channel == "facebook":
         fb_profile = fetch_facebook_user_profile(sender_id)
         sender_name = data.get("sender_name") or fb_profile.get("name")
@@ -72,177 +100,95 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
     else:
         sender_name = data.get("sender_name") or f"Khách Zalo ({sender_id[-4:]})"
         sender_avatar = data.get("sender_avatar")
-    print(f"   [+] Hồ sơ {channel_title}: {sender_name} | UID: {sender_id}")
 
-    # Có SĐT và không phải tin hủy -> sinh hoặc cập nhật đơn nháp
-    if extracted["has_phone"] and extracted.get("intent") != "cancel":
-        phone = extracted["phone"]
-        default_name = sender_name or f"Khách {channel_title} ({sender_id[-6:]})"
-        address = extracted["shipping_address"] or "Chưa rõ địa chỉ (Cần nhân viên bổ sung)"
-        city = extracted["shipping_city"] or "Chưa rõ"
+    existing_cust_id = get_customer_id_by_identity(channel, sender_id)
+    existing_cust = get_customer_by_id(existing_cust_id) if existing_cust_id else None
+    existing_draft = get_existing_draft_order(existing_cust_id, channel=channel) if existing_cust_id else None
 
-        # KIỂM TRA XUNG ĐỘT ĐỔI SĐT TRONG CÙNG 1 KHUNG CHAT
-        existing_cust_id = get_customer_id_by_identity(channel, sender_id)
-        existing_cust = get_customer_by_id(existing_cust_id) if existing_cust_id else None
-        if existing_cust and existing_cust.get("phone") and existing_cust["phone"] != phone:
-            conv_id = get_or_create_conversation(
+    # Luôn giữ hộp thư conversations + messages toàn vẹn kể cả khi chưa có SĐT
+    conv_id = get_or_create_conversation(
+        channel=channel,
+        channel_conversation_id=sender_id,
+        customer_id=existing_cust_id,
+        sender_name=sender_name,
+        sender_avatar=sender_avatar,
+    )
+
+    ctx = _hydrate_context(channel, sender_id, sender_name, conv_id, existing_cust, existing_draft)
+    ctx, new_conflicts = merge_delta_into_context(ctx, delta, text)
+
+    intent = delta["intent"]
+    has_order_mutation = bool(
+        delta["items"]
+        or delta["standalone_size"]
+        or delta["standalone_qty"]
+        or delta["phone"]
+        or (existing_draft and delta["shipping_address"] and not new_conflicts)
+    )
+    has_extracted = False
+
+    if intent in ("cancel", "inquiry") or is_pure_inquiry(text):
+        pass
+    elif existing_draft and new_conflicts and not delta["items"]:
+        # PA 2 trung lập: giữ giá trị cũ trên Silver draft, ghi cảnh báo & hiện chip [Áp dụng]
+        update_silver_draft_order(
+            order_id=existing_draft["id"],
+            raw_order_id=raw_order_id,
+            note=_format_conflict_note(new_conflicts),
+        )
+    elif not ctx.get("phone"):
+        # Chưa có SĐT -> giữ tạm trên Redis draft_ctx (không tạo rác Silver orders)
+        pass
+    elif not existing_draft and new_conflicts and not delta["items"]:
+        # Đơn cũ đã chốt + khách chỉ nhắn đổi SĐT/địa chỉ không mua món mới -> không đẻ đơn
+        pass
+    elif has_order_mutation and (ctx.get("items") or delta["phone"] or existing_draft):
+        phone = ctx["phone"]
+        default_name = sender_name or (existing_cust.get("full_name") if existing_cust else None) or f"Khách {channel_title} ({sender_id[-6:]})"
+        final_addr = (
+            ctx.get("shipping_address")
+            or (existing_cust.get("shipping_address") if existing_cust else None)
+            or "Chưa rõ địa chỉ (Cần nhân viên bổ sung)"
+        )
+        final_city = (
+            ctx.get("shipping_city")
+            or (existing_cust.get("shipping_city") if existing_cust else None)
+            or "Chưa rõ"
+        )
+
+        # Gộp khách theo SĐT (nếu đang xung đột SĐT với khách cũ thì giữ nguyên existing_cust_id)
+        if existing_cust_id and any(c["field"] == "phone" for c in new_conflicts):
+            customer_id = existing_cust_id
+        else:
+            customer_id = get_or_create_customer(phone=phone, full_name=default_name, address=final_addr, city=final_city)
+            link_customer_identity(customer_id=customer_id, channel=channel, identity_value=sender_id)
+            get_or_create_conversation(
                 channel=channel,
                 channel_conversation_id=sender_id,
-                customer_id=existing_cust_id,
+                customer_id=customer_id,
                 sender_name=sender_name,
-                sender_avatar=sender_avatar
+                sender_avatar=sender_avatar,
             )
-            existing_draft = get_existing_draft_order(existing_cust_id, channel=channel)
 
-            if existing_draft:
-                # Đang có đơn nháp mở -> Giữ nguyên SĐT cũ, KHÔNG gắn nhãn "Đã trích xuất đơn", chỉ ghi
-                save_chat_message(
-                    conversation_id=conv_id,
-                    sender_type="customer",
-                    content=text,
-                    has_extracted_order=False,
-                    external_message_id=source_order_id
-                )
-                warn_note = f"Khách nhắn SĐT mới: {phone} — vui lòng xác nhận lại với khách trước khi chốt đơn."
-                update_silver_draft_order(
-                    order_id=existing_draft["id"],
-                    raw_order_id=raw_order_id,
-                    note=warn_note
-                )
-                print(
-                    f"   [!] Khách đổi SĐT ({existing_cust['phone']} -> {phone}): "
-                    f"Đã ghi chú lên Đơn nháp #{existing_draft['id']} để nhân viên xác nhận."
-                )
-            elif extracted.get("items") and not _is_pure_inquiry(text):
-                # Đơn cũ đã chốt + khách đặt ĐƠN MỚI có sản phẩm kèm SĐT khác -> Tạo đơn nháp mới gắn
-                save_chat_message(
-                    conversation_id=conv_id,
-                    sender_type="customer",
-                    content=text,
-                    has_extracted_order=True,
-                    external_message_id=source_order_id
-                )
-                new_items = extracted["items"]
-                final_addr = extracted.get("shipping_address") or existing_cust.get("shipping_address") or "Chưa rõ địa chỉ (Cần nhân viên bổ sung)"
-                final_city = extracted.get("shipping_city") or existing_cust.get("shipping_city") or "Chưa rõ"
-                new_total = sum(
-                    item.get("unit_price", item.get("price", 0.0)) * item.get("quantity", 1) for item in new_items
-                )
-                order_code = create_silver_order(
-                    raw_order_id=raw_order_id,
-                    source_channel=channel,
-                    source_order_id=source_order_id,
-                    customer_id=existing_cust_id,
-                    shipping_name=default_name,
-                    shipping_phone=existing_cust["phone"],
-                    shipping_address=final_addr,
-                    shipping_city=final_city,
-                    items=new_items,
-                    total_amount=new_total,
-                    status="draft",
-                    note=f"Đơn nháp mới — Khách nhắn SĐT mới: {phone}, vui lòng xác nhận lại trước khi chốt."
-                )
-                print(f"   🟡 [SINH ĐƠN NHÁP MỚI] Mã đơn: {order_code} (Ghi chú khách nhắn SĐT mới: {phone})")
-            else:
-                # Đơn cũ đã chốt + khách chỉ nhắn đổi SĐT (không có sản phẩm) -> Chỉ lưu tin nhắn
-                save_chat_message(
-                    conversation_id=conv_id,
-                    sender_type="customer",
-                    content=text,
-                    has_extracted_order=False,
-                    external_message_id=source_order_id
-                )
-                print(
-                    f"   [!] Khách nhắn SĐT mới ({phone}) trong Conversation #{conv_id} — "
-                    f"Đã lưu tin nhắn chờ nhân viên xác nhận."
-                )
+        silver_items, used_fallback = materialize_items_for_silver(ctx)
+        total_amount = sum(it["unit_price"] * it["quantity"] for it in silver_items)
+        conflict_note = _format_conflict_note(new_conflicts) if new_conflicts else None
 
-            update_bronze_status(raw_order_id, "processed")
-            print(f"   [+] Đã cập nhật Tầng Bronze (raw_orders #{raw_order_id}) -> 'processed'")
-            print("=" * 70 + "\n")
-            return
-
-        # Đối chiếu SĐT trước ("Một khách - Một hồ sơ" xuyên kênh FB + Zalo + Landing Page)
-        customer_id = get_or_create_customer(
-            phone=phone,
-            full_name=default_name,
-            address=address,
-            city=city
-        )
-        print(f"   [+] Đối chiếu khách hàng thành công -> Customer ID #{customer_id}")
-
-        # Map định danh (Facebook PSID hoặc Zalo UID) vào customer_identities
-        link_customer_identity(
-            customer_id=customer_id,
-            channel=channel,
-            identity_value=sender_id
-        )
-        print(f"   [+] Đã map định danh {channel}:{sender_id} với Customer #{customer_id}")
-
-        # Quản lý hội thoại & lưu tin nhắn
-        conv_id = get_or_create_conversation(
-            channel=channel,
-            channel_conversation_id=sender_id,
-            customer_id=customer_id,
-            sender_name=sender_name,
-            sender_avatar=sender_avatar
-        )
-        save_chat_message(
-            conversation_id=conv_id,
-            sender_type="customer",
-            content=text,
-            has_extracted_order=True,
-            external_message_id=source_order_id
-        )
-
-        # Gom ngữ cảnh các tin trước trong cùng hội thoại khi tin mới thiếu thông tin
-        items = list(extracted["items"])
-        if not items or "Chưa rõ" in address:
-            last_closed_at = get_last_closed_order_time(customer_id, channel=channel)
-            recent_msgs = get_recent_customer_messages(conv_id, limit=6, since=last_closed_at)
-            for prev_text in recent_msgs:
-                if prev_text == text:
-                    continue
-                prev_ext = extract_order_from_text(prev_text)
-                if prev_ext.get("intent") == "cancel":
-                    continue
-                if not items and prev_ext.get("items"):
-                    items = prev_ext["items"]
-                    print(f"   [+] Đã khôi phục {len(items)} sản phẩm từ tin nhắn trước trong chu kỳ đơn hiện tại!")
-                if "Chưa rõ" in address and prev_ext.get("shipping_address"):
-                    address = prev_ext["shipping_address"]
-                    city = prev_ext.get("shipping_city") or city
-                    print(f"   [+] Đã khôi phục địa chỉ '{address}' từ tin nhắn trước trong chu kỳ đơn hiện tại!")
-
-        if not items:
-            # ️ Không bóc tách được sản phẩm: điền sản phẩm GỢI Ý MẶC ĐỊNH
-            items = [{
-                "sku": "AW-HOOD-WWLH-L",
-                "name": "Walkerworld Logo Hoodie - Size L (⚠ Gợi ý mặc định - Cần nhân viên xác nhận)",
-                "quantity": 1,
-                "price": 250000.0,
-                "unit_price": 250000.0
-            }]
-
-        total_amount = sum(
-            item.get("unit_price", item.get("price", 0.0)) * item.get("quantity", 1) for item in items
-        )
-
-        # Sinh hoặc Cập nhật ĐƠN NHÁP (status = 'draft')
-        existing_draft = get_existing_draft_order(customer_id, channel=channel)
+        existing_draft = existing_draft or get_existing_draft_order(customer_id, channel=channel)
         if existing_draft:
             order_code = update_silver_draft_order(
                 order_id=existing_draft["id"],
                 raw_order_id=raw_order_id,
                 shipping_name=default_name,
                 shipping_phone=phone,
-                shipping_address=address,
-                shipping_city=city,
-                items=items,
+                shipping_address=final_addr,
+                shipping_city=final_city,
+                items=None if used_fallback else silver_items,
                 total_amount=total_amount,
-                note=f"Đơn nháp {channel_title} cập nhật từ tin nhắn mới (Độ tin cậy: {extracted['confidence_score']*100:.0f}%)"
+                note=conflict_note or f"Đơn nháp {channel_title} cập nhật từ hội thoại",
             )
-            print(f"   🔄 [CẬP NHẬT ĐƠN NHÁP THÀNH CÔNG] Đã cập nhật vào Đơn ID #{existing_draft['id']} (Mã: {order_code})")
+            ctx["order_id"] = existing_draft["id"]
+            ctx["order_code"] = order_code
         else:
             order_code = create_silver_order(
                 raw_order_id=raw_order_id,
@@ -251,138 +197,33 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
                 customer_id=customer_id,
                 shipping_name=default_name,
                 shipping_phone=phone,
-                shipping_address=address,
-                shipping_city=city,
-                items=items,
+                shipping_address=final_addr,
+                shipping_city=final_city,
+                items=silver_items,
                 total_amount=total_amount,
                 status="draft",
-                note=f"Đơn nháp {channel_title} sinh tự động từ tin nhắn chat (Độ tin cậy: {extracted['confidence_score']*100:.0f}%)"
+                note=conflict_note or f"Đơn nháp {channel_title} sinh tự động từ hội thoại",
             )
-            print(f"   🟡 [SINH ĐƠN NHÁP THÀNH CÔNG] Mã đơn: {order_code} (Status: 'draft')")
+            created = get_existing_draft_order(customer_id, channel=channel)
+            ctx["order_id"] = created["id"] if created else None
+            ctx["order_code"] = order_code
 
-    # Tin nhắn không có SĐT hoặc báo hủy đơn
-    else:
-        customer_id = get_customer_id_by_identity(channel, sender_id)
-        existing_draft = get_existing_draft_order(customer_id, channel=channel) if customer_id else None
+        has_extracted = True
 
-        new_items = extracted.get("items") or None
-        new_addr = extracted.get("shipping_address")
-        new_city = extracted.get("shipping_city")
+    if _has_context_payload(ctx):
+        save_draft_context(channel, sender_id, ctx)
 
-        # Kiểm tra khi khách ĐỔI ĐỊA CHỈ trên đơn nháp đã có sẵn địa chỉ thật
-        old_addr = (existing_draft.get("shipping_address") or "") if existing_draft else ""
-        is_address_conflict = bool(
-            existing_draft
-            and new_addr
-            and old_addr
-            and "Chưa rõ" not in old_addr
-            and new_addr.strip().lower() != old_addr.strip().lower()
-            and not new_items
-        )
-
-        has_enrichment = bool(
-            customer_id
-            and extracted.get("intent") != "cancel"
-            and not _is_pure_inquiry(text)
-            and not is_address_conflict
-            and (new_items or new_addr)
-        )
-
-        conv_id = get_or_create_conversation(
-            channel=channel,
-            channel_conversation_id=sender_id,
-            customer_id=customer_id,
-            sender_name=sender_name,
-            sender_avatar=sender_avatar
-        )
-        save_chat_message(
-            conversation_id=conv_id,
-            sender_type="customer",
-            content=text,
-            has_extracted_order=has_enrichment,
-            external_message_id=source_order_id
-        )
-
-        # Trường hợp khách nhắn địa chỉ mới trên đơn nháp đã có sẵn địa chỉ -> Giữ nguyên địa
-        if is_address_conflict and existing_draft:
-            warn_note = f"Khách nhắn địa chỉ mới: {new_addr} — vui lòng xác nhận lại với khách trước khi chốt đơn."
-            update_silver_draft_order(
-                order_id=existing_draft["id"],
-                raw_order_id=raw_order_id,
-                note=warn_note
-            )
-            print(
-                f"   [!] Khách đổi địa chỉ ('{new_addr}'): "
-                f"Đã ghi chú lên Đơn nháp #{existing_draft['id']} để nhân viên xác nhận."
-            )
-
-        # Nếu khách ĐÃ định danh từ tin trước và nhắn bổ sung sản phẩm / địa chỉ thiếu -> Cập
-        elif has_enrichment:
-            if existing_draft:
-                if new_addr:
-                    get_or_create_customer(
-                        phone=existing_draft["shipping_phone"],
-                        full_name=sender_name or existing_draft["shipping_name"],
-                        address=new_addr,
-                        city=new_city or existing_draft["shipping_city"]
-                    )
-                order_code = update_silver_draft_order(
-                    order_id=existing_draft["id"],
-                    raw_order_id=raw_order_id,
-                    shipping_name=sender_name,
-                    shipping_phone=existing_draft["shipping_phone"],
-                    shipping_address=new_addr,
-                    shipping_city=new_city,
-                    items=new_items,
-                    note=f"Đơn nháp {channel_title} bổ sung thông tin từ hội thoại nhiều tin nhắn"
-                )
-                print(f"   🔄 [BỔ SUNG ĐƠN NHÁP MULTI-TURN] Đã cập nhật Đơn #{existing_draft['id']} ({order_code}) từ tin nhắn không lặp lại SĐT!")
-            elif new_items and not _is_pure_inquiry(text):
-                # Khách quen đặt mua tiếp không lặp SĐT -> tự tạo đơn nháp mới
-                cust_profile = get_customer_by_id(customer_id)
-                if cust_profile and cust_profile.get("phone"):
-                    saved_phone = cust_profile["phone"]
-                    final_name = sender_name or cust_profile.get("full_name") or f"Khách {channel_title} ({sender_id[-6:]})"
-                    final_addr = new_addr or cust_profile.get("shipping_address") or "Chưa rõ địa chỉ (Cần nhân viên bổ sung)"
-                    final_city = new_city or cust_profile.get("shipping_city") or "Chưa rõ"
-                    if new_addr:
-                        get_or_create_customer(
-                            phone=saved_phone,
-                            full_name=final_name,
-                            address=final_addr,
-                            city=final_city
-                        )
-                    new_total = sum(
-                        item.get("unit_price", item.get("price", 0.0)) * item.get("quantity", 1) for item in new_items
-                    )
-                    order_code = create_silver_order(
-                        raw_order_id=raw_order_id,
-                        source_channel=channel,
-                        source_order_id=source_order_id,
-                        customer_id=customer_id,
-                        shipping_name=final_name,
-                        shipping_phone=saved_phone,
-                        shipping_address=final_addr,
-                        shipping_city=final_city,
-                        items=new_items,
-                        total_amount=new_total,
-                        status="draft",
-                        note=f"Đơn nháp mới (khách quen {channel_title} đặt mua tiếp không cần lặp lại SĐT)"
-                    )
-                    print(f"   🟡 [SINH ĐƠN NHÁP MỚI - KHÁCH QUEN] Mã đơn: {order_code} (SĐT lưu sẵn: {saved_phone})")
-                else:
-                    print(f"   [+] Đã lưu tin nhắn vào Conversation #{conv_id} (Không tìm thấy SĐT lưu sẵn của khách #{customer_id}).")
-            else:
-                print(f"   [+] Đã lưu tin nhắn vào Conversation #{conv_id} (Khách #{customer_id} hỏi tư vấn / chưa có đơn nháp đang mở).")
-        else:
-            print(f"   ℹ️  Đã lưu tin nhắn vào Conversation #{conv_id} chờ nhân viên tư vấn.")
-
-    # Cập nhật Tầng Bronze -> 'processed'
+    save_chat_message(
+        conversation_id=conv_id,
+        sender_type="customer",
+        content=text,
+        has_extracted_order=has_extracted,
+        external_message_id=source_order_id,
+    )
     update_bronze_status(raw_order_id, "processed")
-    print(f"   [+] Đã cập nhật Tầng Bronze (raw_orders #{raw_order_id}) -> 'processed'")
-    print("=" * 70 + "\n")
+    print(f"[WORKER {channel_title.upper()}] raw#{raw_order_id} | intent={intent} | extracted={has_extracted} | slots={ctx.get('slots', {}).get('completed', 0)}/4")
 
 
 def handle_facebook_message(data: dict):
-    """Handler xử lý tin nhắn Facebook Messenger"""
+    """Handler xử lý tin nhắn Facebook Messenger."""
     process_social_chat_message(data, default_channel="facebook")

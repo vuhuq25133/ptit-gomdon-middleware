@@ -7,13 +7,19 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from app.core.config import settings
 from app.core.database import get_db_pool, ensure_schema_and_catalog
 from app.core.catalog import PRODUCT_CATALOG
 from app.core.rabbitmq_client import init_rabbitmq_topology, replay_dlq_messages
+from app.services.draft_context_service import (
+    clear_draft_context,
+    load_draft_context,
+    resolve_draft_conflict,
+)
 from app.services.vietship_service import push_order_to_vietship
 from app.api.inbound import router as inbound_router
 
@@ -78,6 +84,34 @@ def admin_replay_dlq():
 def internal_push_order_to_vietship(order_code: str):
     """Endpoint nội bộ cho Web Hub BFF gọi đẩy đơn Facebook / Zalo sang VietShip"""
     return push_order_to_vietship(order_code)
+
+
+class ResolveConflictPayload(BaseModel):
+    channel: str
+    sender_id: str
+    field: str
+    apply_value: bool = False
+
+
+@app.get("/internal/draft-context", tags=["Internal - Draft Context Redis"])
+def internal_get_draft_context(channel: str = Query(...), sender_id: str = Query(...)):
+    """Đọc ngữ cảnh phiên nháp tư vấn từ Redis cho Cột 3 Web Hub."""
+    ctx, ok = load_draft_context(channel, sender_id)
+    return {"success": True, "redis_ok": ok, "data": ctx}
+
+
+@app.delete("/internal/draft-context", tags=["Internal - Draft Context Redis"])
+def internal_delete_draft_context(channel: str = Query(...), sender_id: str = Query(...)):
+    """Xóa phiên nháp Redis sau khi nhân viên chốt hoặc hủy đơn."""
+    cleared = clear_draft_context(channel, sender_id)
+    return {"success": True, "cleared": cleared}
+
+
+@app.post("/internal/draft-context/resolve-conflict", tags=["Internal - Draft Context Redis"])
+def internal_resolve_draft_conflict(payload: ResolveConflictPayload):
+    """Gỡ hoặc áp dụng một mục xung đột SĐT/địa chỉ trên Redis."""
+    ctx = resolve_draft_conflict(payload.channel, payload.sender_id, payload.field, payload.apply_value)
+    return {"success": True, "data": ctx}
 
 if __name__ == "__main__":
     import uvicorn
