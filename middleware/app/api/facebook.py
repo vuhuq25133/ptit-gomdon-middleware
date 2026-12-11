@@ -14,14 +14,14 @@ router = APIRouter(prefix="/facebook", tags=["Facebook Messenger Webhook"])
 @router.get(
     "/webhook",
     response_class=PlainTextResponse,
-    summary="Xác thực Webhook Meta (Hub Challenge - Task 2.1)"
+    summary="Xác thực Webhook Meta (Hub Challenge)"
 )
 def verify_facebook_webhook(
     hub_mode: str = Query(..., alias="hub.mode", description="Chế độ đăng ký, mặc định là 'subscribe'"),
     hub_verify_token: str = Query(..., alias="hub.verify_token", description="Token bí mật cài đặt trên Meta App"),
     hub_challenge: str = Query(..., alias="hub.challenge", description="Mã thử thách từ Meta")
 ):
-    """Task 2.1: Xác thực Webhook Meta Graph API"""
+    """Xác thực Webhook Meta Graph API"""
     if hub_mode == "subscribe" and hub_verify_token == settings.FB_VERIFY_TOKEN:
         print("\n" + "=" * 70)
         print("[+] [FACEBOOK WEBHOOK] XAC THUC HUB CHALLENGE THANH CONG!")
@@ -45,10 +45,10 @@ def verify_facebook_webhook(
 @router.post(
     "/webhook",
     response_model=FacebookWebhookResponse,
-    summary="Tiếp nhận tin nhắn Facebook Messenger (Task 2.2)"
+    summary="Tiếp nhận tin nhắn Facebook Messenger"
 )
 async def receive_facebook_webhook(payload: FacebookWebhookPayload):
-    """Task 2.2: Cổng tiếp nhận sự kiện Facebook Messenger"""
+    """Cổng tiếp nhận sự kiện Facebook Messenger"""
     start_time = time.time()
     processed_count = 0
     created_raw_order_ids = []

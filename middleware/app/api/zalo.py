@@ -12,7 +12,7 @@ router = APIRouter(prefix="/zalo", tags=["Zalo Webhook (zca-js / Zalo OA)"])
 @router.post(
     "/webhook",
     response_model=ZaloWebhookResponse,
-    summary="Tiếp nhận tin nhắn Zalo thời gian thực (Task Zalo-2)"
+    summary="Tiếp nhận tin nhắn Zalo thời gian thực"
 )
 def receive_zalo_webhook(payload: ZaloWebhookPayload):
     start_time = time.time()

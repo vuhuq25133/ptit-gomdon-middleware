@@ -2,11 +2,12 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from app.services.chat_extractor import extract_phone
-
+from app.services.silver_service import validate_marketplace_phone
 
 Sku = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 Money = Annotated[float, Field(ge=0, le=9_999_999_999.99, allow_inf_nan=False)]
+
+SHOPEE_PROCESSABLE_STATUSES = frozenset({"READY_TO_SHIP", "PROCESSED"})
 
 
 class ShopeeOrderNotification(BaseModel):
@@ -25,14 +26,13 @@ class ShopeeBuyer(BaseModel):
 
     @model_validator(mode="after")
     def validate_phone(self):
-        phone = extract_phone(self.phone)
-        if phone is None:
-            raise ValueError("Thiếu số điện thoại giao hàng hợp lệ")
-        self.phone = phone
+        self.phone = validate_marketplace_phone(self.phone)
         return self
 
 
 class ShopeeAddress(BaseModel):
+    name: str | None = Field(default=None, max_length=150)
+    phone: str | None = Field(default=None, max_length=32)
     full_address: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -56,13 +56,29 @@ class ShopeeOrderItem(BaseModel):
 
 
 class ShopeeReadyOrder(ShopeeOrderNotification):
-    buyer_user: ShopeeBuyer
+    buyer_user: ShopeeBuyer | None = None
     recipient_address: ShopeeAddress
     item_list: list[ShopeeOrderItem] = Field(min_length=1)
-    total_amount: Money
+    total_amount: Money = 0.0
     note: str | None = None
     message_to_seller: str | None = None
     buyer_user_id: str | int | None = None
+
+    @model_validator(mode="after")
+    def resolve_buyer_and_limits(self):
+        # Hỗ trợ cả JSON có buyer_user lẫn chuẩn Shopee v2 đặt name/phone trong recipient_address
+        if self.buyer_user is None:
+            if not self.recipient_address.name or not self.recipient_address.phone:
+                raise ValueError("Thiếu thông tin người mua (buyer_user hoặc recipient_address.name/phone)")
+            self.buyer_user = ShopeeBuyer(
+                name=self.recipient_address.name,
+                phone=self.recipient_address.phone,
+            )
+        if len(self.source_order_id) > 100:
+            raise ValueError("source_order_id vượt quá giới hạn 100 ký tự")
+        if self.buyer_user_id is not None and len(str(self.buyer_user_id).strip()) > 100:
+            raise ValueError("buyer_user_id vượt quá giới hạn 100 ký tự")
+        return self
 
     @property
     def order_note(self) -> str:

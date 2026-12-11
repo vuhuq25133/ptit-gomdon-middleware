@@ -2,15 +2,19 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from app.services.chat_extractor import extract_phone
-
+from app.services.silver_service import validate_marketplace_phone
 
 Sku = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 Money = Annotated[float, Field(ge=0, le=9_999_999_999.99, allow_inf_nan=False)]
 
+TIKTOK_PROCESSABLE_STATUSES = frozenset({"AWAITING_SHIPMENT", "AWAITING_COLLECTION"})
+
 
 class TikTokOrderNotification(BaseModel):
-    shop_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    shop_id: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=35, pattern=r"^[A-Za-z0-9_-]+$"),
+    ]
     order_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     order_status: str = Field(min_length=1, max_length=32)
 
@@ -27,10 +31,7 @@ class TikTokRecipientAddress(BaseModel):
 
     @model_validator(mode="after")
     def validate_phone(self):
-        phone = extract_phone(self.phone_number)
-        if phone is None:
-            raise ValueError("Thiếu số điện thoại giao hàng hợp lệ")
-        self.phone_number = phone
+        self.phone_number = validate_marketplace_phone(self.phone_number)
         return self
 
 
@@ -64,6 +65,14 @@ class TikTokReadyOrder(TikTokOrderNotification):
     buyer_user_id: str | int | None = None
     buyer_message: str | None = None
     note: str | None = None
+
+    @model_validator(mode="after")
+    def validate_db_limits(self):
+        if len(self.source_order_id) > 100:
+            raise ValueError("source_order_id vượt quá giới hạn 100 ký tự")
+        if self.buyer_user_id is not None and len(str(self.buyer_user_id).strip()) > 100:
+            raise ValueError("buyer_user_id vượt quá giới hạn 100 ký tự")
+        return self
 
     @property
     def resolved_total_amount(self) -> float:
