@@ -23,7 +23,7 @@ class Settings:
     POSTGRES_PORT: int = int(os.getenv("POSTGRES_PORT", "5432"))
     POSTGRES_USER: str = os.getenv("POSTGRES_USER", "postgres")
     POSTGRES_PASSWORD: str = os.getenv("POSTGRES_PASSWORD", "StrongPassword@2026")
-    POSTGRES_DB: str = os.getenv("POSTGRES_DB", "gomdon_lakehouse")
+    POSTGRES_DB: str = os.getenv("POSTGRES_DB", "gomdon_db")
 
     # Redis
     REDIS_HOST: str = os.getenv("REDIS_HOST", "127.0.0.1")
@@ -61,7 +61,7 @@ class Settings:
     ROUTING_KEY_SHOPEE: str = "order.shopee"
     ROUTING_KEY_TIKTOK: str = "order.tiktok"
 
-    # Đối tác kho vận VietShip
+    # Đối tác vận chuyển VietShip
     VIETSHIP_API_URL: str = os.getenv("VIETSHIP_API_URL", "http://127.0.0.1:8001/api/v1/orders")
     VIETSHIP_BATCH_API_URL: str = os.getenv(
         "VIETSHIP_BATCH_API_URL",

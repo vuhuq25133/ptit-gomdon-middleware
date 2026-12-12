@@ -82,7 +82,7 @@ async def receive_facebook_webhook(payload: FacebookWebhookPayload):
                 print(f"[-] [FACEBOOK INGESTION LOI BRONZE]: {str(e)}")
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Lỗi lưu trữ kho Bronze Facebook: {str(e)}"
+                    detail=f"Lỗi lưu trữ tầng Bronze Facebook: {str(e)}"
                 )
 
             # Bỏ qua nếu webhook bị Meta gửi trùng

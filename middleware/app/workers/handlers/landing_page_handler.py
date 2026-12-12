@@ -47,7 +47,7 @@ def handle_landing_page_order(data: dict):
     )
     print(f"   [+] Đã lưu vào Tầng Silver (bảng orders): Mã đơn {order_code} (Status: 'processing')")
 
-    # Tự động đẩy đơn đủ thông tin sang hệ thống kho vận VietShip & ghi sync_audit_logs
+    # Tự động đẩy đơn đủ thông tin sang hệ thống vận chuyển VietShip & ghi sync_audit_logs
     push_order_to_vietship(order_code)
 
     # Cập nhật Tầng Bronze -> 'processed'

@@ -16,7 +16,7 @@ FB_GRAPH_VERSION = os.getenv("FB_GRAPH_VERSION", "v19.0")
 FB_PAGE_ACCESS_TOKEN = os.getenv("FB_PAGE_ACCESS_TOKEN", "")
 FB_PAGE_ID = os.getenv("FB_PAGE_ID", "100234567")
 
-# Kho dữ liệu Mock dự phòng khi chạy offline hoặc test kịch bản
+# Dữ liệu Mock dự phòng khi chạy offline hoặc test kịch bản
 MOCK_FACEBOOK_PROFILES: Dict[str, Dict[str, str]] = {
     "PSID_99887766": {
         "name": "Nguyễn Văn An",

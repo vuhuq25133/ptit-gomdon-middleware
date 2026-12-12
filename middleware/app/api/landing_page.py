@@ -1,5 +1,6 @@
 import time
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 
@@ -33,12 +34,12 @@ def receive_landing_page_order(order: LandingPageOrderIn):
     start_time = time.time()
 
     # Chuẩn hóa danh sách sản phẩm (1 món hoặc giỏ nhiều món)
-    raw_items = []
+    raw_items: list[tuple[str, int]] = []
     if order.items and len(order.items) > 0:
         for it in order.items:
-            raw_items.append({"sku": it.sku.strip().upper(), "quantity": it.quantity})
+            raw_items.append((it.sku.strip().upper(), it.quantity))
     elif order.sku:
-        raw_items.append({"sku": order.sku.strip().upper(), "quantity": order.quantity})
+        raw_items.append((order.sku.strip().upper(), order.quantity))
     else:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -46,10 +47,8 @@ def receive_landing_page_order(order: LandingPageOrderIn):
         )
 
     # Đối chiếu SKU và giá chuẩn từ Catalog (chống giả mạo giá)
-    validated_items_map = {}
-    for entry in raw_items:
-        sku_code = entry["sku"]
-        qty = entry["quantity"]
+    validated_items_map: dict[str, dict[str, Any]] = {}
+    for sku_code, qty in raw_items:
         product_meta = get_product_by_sku(sku_code)
         if not product_meta:
             raise HTTPException(
@@ -109,7 +108,7 @@ def receive_landing_page_order(order: LandingPageOrderIn):
         print(f"[-] [LOI LUU BRONZE]: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Không thể lưu đơn hàng vào kho dữ liệu tầng Bronze."
+            detail="Không thể lưu đơn hàng vào tầng Bronze."
         )
 
     # Đẩy sự kiện vào RabbitMQ (order.landing)
@@ -138,7 +137,7 @@ def receive_landing_page_order(order: LandingPageOrderIn):
         print(f"[-] [LOI BAN RABBITMQ]: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Đơn đã lưu kho Bronze nhưng tạm thời chưa đẩy được vào hàng đợi xử lý."
+            detail="Đơn đã lưu tầng Bronze nhưng tạm thời chưa đẩy được vào hàng đợi xử lý."
         )
 
     duration_ms = round((time.time() - start_time) * 1000, 2)
@@ -155,7 +154,7 @@ def receive_landing_page_order(order: LandingPageOrderIn):
 
     return InboundResponse(
         status="success",
-        message="Đơn hàng đã được lưu kho Bronze và đưa vào hàng đợi xử lý ngầm",
+        message="Đơn hàng đã được lưu tầng Bronze và đưa vào hàng đợi xử lý ngầm",
         source_order_id=source_order_id,
         raw_order_id=raw_order_id,
         total_amount=total_amount,

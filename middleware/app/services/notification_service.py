@@ -44,18 +44,18 @@ def build_tracking_message(
 
     if len(codes) > 1:
         header = (
-            f"✅ Shop đã gộp {len(codes)} đơn hàng ({', '.join(codes)}) chung 1 kiện vận chuyển "
+            f"Shop đã gộp {len(codes)} đơn hàng ({', '.join(codes)}) chung 1 kiện vận chuyển "
             f"(Tổng: {formatted_total}đ) và bàn giao VietShip."
         )
-        track_line = f"📦 Mã vận đơn chung: {tracking_code}"
+        track_line = f"Mã vận đơn chung: {tracking_code}"
     else:
         code_str = codes[0] if codes else ""
-        header = f"✅ Shop đã xác nhận đơn hàng {code_str} ({formatted_total}đ) và bàn giao đơn vị vận chuyển."
-        track_line = f"📦 Mã vận đơn: {tracking_code}"
+        header = f"Shop đã xác nhận đơn hàng {code_str} ({formatted_total}đ) và bàn giao đơn vị vận chuyển."
+        track_line = f"Mã vận đơn: {tracking_code}"
 
     lines = [header, track_line]
     if addr_line:
-        lines.append(f"📍 Giao đến: {addr_line}")
+        lines.append(f"Giao đến: {addr_line}")
     lines.append("Cảm ơn bạn đã ủng hộ shop!")
     return "\n".join(lines)
 

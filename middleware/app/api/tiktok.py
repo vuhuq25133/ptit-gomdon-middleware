@@ -47,7 +47,7 @@ def receive_tiktok_webhook(payload: TikTokReadyOrder):
         print(f"[-] [TIKTOK INGESTION LOI BRONZE]: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Lỗi lưu trữ kho Bronze TikTok.",
+            detail="Lỗi lưu trữ tầng Bronze TikTok.",
         )
 
     if raw_order_id is None:

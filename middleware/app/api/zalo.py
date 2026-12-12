@@ -46,7 +46,7 @@ def receive_zalo_webhook(payload: ZaloWebhookPayload):
         print(f"[-] [ZALO INGESTION LỖI BRONZE]: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Lỗi lưu trữ kho Bronze Zalo: {str(e)}"
+            detail=f"Lỗi lưu trữ tầng Bronze Zalo: {str(e)}"
         )
 
     if raw_order_id is None:

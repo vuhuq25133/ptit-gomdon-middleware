@@ -11,7 +11,7 @@ import psycopg2
 
 DB_HOST = os.getenv("POSTGRES_HOST", "127.0.0.1")
 DB_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
-DB_NAME = os.getenv("POSTGRES_DB", "gomdon_lakehouse")
+DB_NAME = os.getenv("POSTGRES_DB", "gomdon_db")
 DB_USER = os.getenv("POSTGRES_USER", "postgres")
 DB_PASS = os.getenv("POSTGRES_PASSWORD", "StrongPassword@2026")
 
@@ -63,7 +63,7 @@ def init_database():
             print(f"   {i:02d}. Bảng: {table:<25} ({col_count} cột)")
 
         print("=" * 70)
-        print("🎉 CSDL GOM ĐƠN ĐA NỀN TẢNG (LAKEHOUSE) ĐÃ SẴN SÀNG HOẠT ĐỘNG!\n")
+        print("🎉 CSDL GOM ĐƠN ĐA NỀN TẢNG ĐÃ SẴN SÀNG HOẠT ĐỘNG!\n")
 
         cur.close()
         conn.close()

@@ -13,7 +13,7 @@ import secrets
 
 mock_app = FastAPI(
     title="VietShip Partner Mock API Server",
-    description="Hệ thống Mock giả lập API của đối tác kho vận VietShip cho đồ án tốt nghiệp PTIT",
+    description="Hệ thống Mock giả lập API của đối tác vận chuyển VietShip cho đồ án tốt nghiệp PTIT",
     version="1.0.0"
 )
 

@@ -112,13 +112,13 @@ def health_check():
         "status": "healthy",
         "service": settings.APP_NAME,
         "version": "2.0.0",
-        "lakehouse_status": "connected"
+        "db_status": "connected"
     }
 
 
 @app.post("/admin/dlq/replay", tags=["Admin - Quản trị Hàng đợi Lỗi (DLQ)"])
 def admin_replay_dlq():
-    """Phục hồi hàng loạt (Batch Replay) toàn bộ các đơn/tin nhắn đang nằm trong kho lỗi"""
+    """Phục hồi hàng loạt (Batch Replay) toàn bộ các đơn/tin nhắn đang nằm trong hàng đợi lỗi (DLQ)"""
     result = replay_dlq_messages()
     return {
         "status": "success",
