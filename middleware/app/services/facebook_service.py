@@ -1,19 +1,13 @@
+import json
 import os
-from typing import Dict, Any, Optional
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Dict, Optional
 
-try:
-    import httpx
-except ImportError:
-    httpx = None
+from app.core.config import settings
 
-try:
-    import requests
-except ImportError:
-    requests = None
-
-# Cấu hình từ biến môi trường
-FB_GRAPH_VERSION = os.getenv("FB_GRAPH_VERSION", "v19.0")
-FB_PAGE_ACCESS_TOKEN = os.getenv("FB_PAGE_ACCESS_TOKEN", "")
+FB_GRAPH_VERSION = os.getenv("FB_GRAPH_VERSION", "v20.0")
 FB_PAGE_ID = os.getenv("FB_PAGE_ID", "100234567")
 
 # Dữ liệu Mock dự phòng khi chạy offline hoặc test kịch bản
@@ -32,52 +26,80 @@ MOCK_FACEBOOK_PROFILES: Dict[str, Dict[str, str]] = {
     }
 }
 
+
+def _graph_get_json(path: str, params: Dict[str, str], timeout: float = 4.0) -> Optional[dict]:
+    query = urllib.parse.urlencode(params)
+    url = f"https://graph.facebook.com/{FB_GRAPH_VERSION}/{path}?{query}"
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if 200 <= resp.getcode() < 300:
+                return json.loads(resp.read().decode("utf-8") or "{}")
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError):
+        return None
+    return None
+
+
+def _lookup_name_from_conversations(psid: str, token: str) -> Optional[str]:
+    """Lấy tên thật qua /me/conversations?platform=messenger&user_id={psid} (hoạt động ngay với pages_messaging)."""
+    data = _graph_get_json(
+        "me/conversations",
+        {"platform": "messenger", "user_id": psid, "fields": "participants", "access_token": token},
+    )
+    if not data:
+        return None
+    for conv in data.get("data") or []:
+        participants = (conv.get("participants") or {}).get("data") or []
+        for person in participants:
+            if str(person.get("id") or "") == str(psid) and person.get("name"):
+                return str(person["name"]).strip()
+    return None
+
+
 def fetch_facebook_user_profile(psid: str) -> Dict[str, Optional[str]]:
-    """Lấy thông tin công khai của người dùng nhắn tin qua Facebook Messenger."""
-    # Nếu có token cấu hình thật, gọi Meta Graph API
-    if FB_PAGE_ACCESS_TOKEN and not psid.startswith("PSID_MOCK"):
-        try:
-            url = f"https://graph.facebook.com/{FB_GRAPH_VERSION}/{psid}"
-            params = {
-                "fields": "first_name,last_name,name,profile_pic",
-                "access_token": FB_PAGE_ACCESS_TOKEN
-            }
-            data = None
-            if httpx is not None:
-                res = httpx.get(url, params=params, timeout=5.0)
-                if res.status_code == 200:
-                    data = res.json()
-            elif requests is not None:
-                res = requests.get(url, params=params, timeout=5)
-                if res.status_code == 200:
-                    data = res.json()
+    """Lấy thông tin người dùng Messenger: ưu tiên Profile API, tự fallback sang Conversations API."""
+    token = settings.FB_PAGE_ACCESS_TOKEN or os.getenv("FB_PAGE_ACCESS_TOKEN", "")
+    default_avatar = f"https://api.dicebear.com/7.x/bottts/svg?seed={psid}"
 
-            if data:
-                name = data.get("name") or f"{data.get('first_name', '')} {data.get('last_name', '')}".strip()
+    if token and token != "your_fb_page_access_token" and not psid.startswith(("PSID_", "FB_")):
+        # Cách 1: Gọi trực tiếp User Profile API (nếu App đã cấp quyền đầy đủ)
+        data = _graph_get_json(
+            psid,
+            {"fields": "first_name,last_name,name,profile_pic", "access_token": token},
+        )
+        if data:
+            name = data.get("name") or f"{data.get('first_name', '')} {data.get('last_name', '')}".strip()
+            if name:
                 return {
-                    "name": name or f"Khách FB ({psid[-6:]})",
-                    "avatar": data.get("profile_pic") or "",
-                    "psid": psid
+                    "name": name,
+                    "avatar": data.get("profile_pic") or default_avatar,
+                    "psid": psid,
                 }
-        except Exception as e:
-            print(f"[FacebookService] Gọi Graph API thất bại cho {psid}: {e}")
 
-    # Dự phòng (Fallback / Mock cho môi trường đồ án & kiểm thử)
+        # Cách 2: Fallback chuẩn Meta Graph v20 — lấy tên thật từ danh sách participants của hội thoại
+        conv_name = _lookup_name_from_conversations(psid, token)
+        if conv_name:
+            return {
+                "name": conv_name,
+                "avatar": default_avatar,
+                "psid": psid,
+            }
+
     if psid in MOCK_FACEBOOK_PROFILES:
         profile = MOCK_FACEBOOK_PROFILES[psid]
         return {
             "name": profile["name"],
             "avatar": profile["avatar"],
-            "psid": psid
+            "psid": psid,
         }
 
-    # Mặc định sinh tên theo mã PSID
     short_id = psid[-6:] if len(psid) >= 6 else psid
     return {
         "name": f"Khách Facebook ({short_id})",
-        "avatar": f"https://api.dicebear.com/7.x/bottts/svg?seed={psid}",
-        "psid": psid
+        "avatar": default_avatar,
+        "psid": psid,
     }
+
 
 def get_meta_business_inbox_url(psid: str, page_id: Optional[str] = None) -> str:
     """Tạo đường dẫn mở cuộc trò chuyện trực tiếp trong Meta Business Suite Inbox."""

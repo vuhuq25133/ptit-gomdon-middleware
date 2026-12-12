@@ -38,7 +38,10 @@ def get_or_create_customer(
             "INSERT INTO customers (phone, full_name, shipping_address, shipping_city) VALUES (%s, %s, %s, %s) RETURNING id;",
             (safe_phone, full_name, address, city),
         )
-        return cur.fetchone()["id"]
+        created = cur.fetchone()
+        if not created:
+            raise RuntimeError(f"Không tạo được hồ sơ khách hàng cho {safe_phone}")
+        return int(created["id"])
 
 
 def link_customer_identity(customer_id: int, channel: str, identity_value: str) -> None:

@@ -135,8 +135,9 @@ app.post("/zalo/send", async (req, res) => {
 
   const cleanText = String(text).trim();
 
-  // Nếu đã đăng nhập Zalo thật qua QR -> Gửi thật về điện thoại khách
-  if (zaloApi) {
+  // Nếu đã đăng nhập Zalo thật qua QR và recipient_id là UID số thật -> Gửi thật về điện thoại khách
+  const isRealNumericUid = /^\d+$/.test(String(recipient_id).trim());
+  if (zaloApi && isRealNumericUid) {
     try {
       const result = await zaloApi.sendMessage(
         { msg: cleanText },

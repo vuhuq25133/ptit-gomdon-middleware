@@ -71,11 +71,18 @@ class Settings:
     ROUTING_KEY_SHOPEE: str = "order.shopee"
     ROUTING_KEY_TIKTOK: str = "order.tiktok"
 
+    # Luồng ngược ⑦: Callback trạng thái vận chuyển từ VietShip
+    ROUTING_KEY_VIETSHIP_STATUS: str = "order.vietship.status"
+
     # Đối tác vận chuyển VietShip
     VIETSHIP_API_URL: str = os.getenv("VIETSHIP_API_URL", "http://127.0.0.1:8001/api/v1/orders")
     VIETSHIP_BATCH_API_URL: str = os.getenv(
         "VIETSHIP_BATCH_API_URL",
         os.getenv("VIETSHIP_API_URL", "http://127.0.0.1:8001/api/v1/orders").rstrip("/") + "/batch",
+    )
+    VIETSHIP_CALLBACK_URL: str = os.getenv(
+        "VIETSHIP_CALLBACK_URL",
+        f"http://127.0.0.1:{APP_PORT}/inbound/vietship/status",
     )
 
     # Cấu hình Gom đợt Cut-off (mặc định chỉ gom 2 kênh MXH; 3 kênh chuẩn tự đẩy thẳng)

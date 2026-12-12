@@ -1,32 +1,26 @@
-import sys
 import os
+import sys
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI, Query, Request
+
+from fastapi import FastAPI, Request
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
-from app.core.config import settings
-from app.core.security import mask_phones_in_text, require_internal_api_key
-from app.core.database import get_db_pool, ensure_schema_and_catalog
-from app.core.catalog import PRODUCT_CATALOG
-from app.core.rabbitmq_client import init_rabbitmq_topology, replay_dlq_messages
-from app.services.batch_dispatcher import (
-    dispatch_pending_batch,
-    express_push_order,
-    get_pending_batch_summary,
-)
-from app.services.draft_context_service import (
-    clear_draft_context,
-    load_draft_context,
-    resolve_draft_conflict,
-)
+
 from app.api.inbound import router as inbound_router
-# Đảm bảo UTF-8
+from app.api.internal import router as internal_router
+from app.core.catalog import PRODUCT_CATALOG
+from app.core.config import settings
+from app.core.database import check_db_health, ensure_schema_and_catalog, get_db_pool
+from app.core.rabbitmq_client import init_rabbitmq_topology
+from app.core.security import mask_phones_in_text
+
+# Đảm bảo UTF-8 trên Windows console
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -58,8 +52,9 @@ static_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
-# Đăng ký các router tiếp nhận dữ liệu
+# Đăng ký các router tiếp nhận dữ liệu & điều khiển nội bộ
 app.include_router(inbound_router)
+app.include_router(internal_router)
 
 SCHEMA_GROUPS = [
     ("[1. Landing Page]", ("LandingPageOrderIn", "CheckoutItemIn", "InboundResponse")),
@@ -74,9 +69,14 @@ SCHEMA_GROUPS = [
     ("[5. TikTok]", (
         "TikTokReadyOrder", "TikTokRecipientAddress", "TikTokLineItem", "TikTokPayment", "TikTokWebhookResponse",
     )),
+    ("[6. VietShip Callback]", (
+        "VietShipStatusCallbackPayload", "VietShipStatusWebhookResponse",
+    )),
     ("[Internal]", ("BatchDispatchPayload", "ResolveConflictPayload")),
     ("[System]", ("HTTPValidationError", "ValidationError")),
 ]
+
+
 def custom_openapi():
     if app.openapi_schema:
         return app.openapi_schema
@@ -123,116 +123,35 @@ async def global_exception_handler(_request: Request, exc: Exception):
 
 @app.get("/")
 def index():
-    """Tự động chuyển hướng về trang đặt hàng Landing Page"""
+    """Tự động chuyển hướng về trang đặt hàng Landing Page."""
     return RedirectResponse(url="/static/landing_page.html")
+
 
 @app.get("/health")
 def health_check():
-    return {
-        "status": "healthy",
-        "service": settings.APP_NAME,
-        "version": "2.0.0",
-        "db_status": "connected"
-    }
+    """Kiểm tra sức khỏe dịch vụ bằng truy vấn SELECT 1 thực tế tới PostgreSQL."""
+    db_ok, latency_ms, db_err = check_db_health()
+    if db_ok:
+        return {
+            "status": "healthy",
+            "service": settings.APP_NAME,
+            "version": "2.0.0",
+            "db_status": "connected",
+            "db_latency_ms": latency_ms,
+        }
+    expose_detail = settings.DEBUG and settings.APP_ENV != "production"
+    return JSONResponse(
+        status_code=503,
+        content={
+            "status": "degraded",
+            "service": settings.APP_NAME,
+            "version": "2.0.0",
+            "db_status": "disconnected",
+            "db_latency_ms": latency_ms,
+            "detail": mask_phones_in_text(db_err) if (expose_detail and db_err) else "Database unavailable",
+        },
+    )
 
-
-@app.post(
-    "/admin/dlq/replay",
-    tags=["Admin - Quản trị Hàng đợi Lỗi (DLQ)"],
-    dependencies=[Depends(require_internal_api_key)],
-)
-def admin_replay_dlq():
-    """Phục hồi hàng loạt (Batch Replay) toàn bộ các đơn/tin nhắn đang nằm trong hàng đợi lỗi (DLQ)"""
-    result = replay_dlq_messages()
-    return {
-        "status": "success",
-        "message": f"Đã đẩy thành công {result['replayed_count']} gói tin từ DLQ về lại hàng đợi chính!",
-        "data": result
-    }
-
-
-class BatchDispatchPayload(BaseModel):
-    trigger: str = "manual"
-
-
-@app.get(
-    "/internal/batches/pending-summary",
-    tags=["Internal - Gom đợt VietShip"],
-    dependencies=[Depends(require_internal_api_key)],
-)
-def internal_get_pending_batch_summary():
-    """Thống kê đơn MXH chờ gom đợt, dự kiến gộp kiện cùng khách và đếm ngược Cut-off."""
-    return get_pending_batch_summary()
-
-
-@app.post(
-    "/internal/batches/dispatch",
-    tags=["Internal - Gom đợt VietShip"],
-    dependencies=[Depends(require_internal_api_key)],
-)
-def internal_dispatch_batch(payload: BatchDispatchPayload = BatchDispatchPayload()):
-    """Gom các đơn processing cùng khách + địa chỉ và đẩy theo lô sang VietShip."""
-    return dispatch_pending_batch(trigger=payload.trigger)
-
-
-@app.post(
-    "/internal/orders/{order_code}/express-push",
-    tags=["Internal - Đồng bộ VietShip"],
-    dependencies=[Depends(require_internal_api_key)],
-)
-def internal_express_push_order(order_code: str):
-    """Đẩy Hỏa tốc 1 đơn ngoài khung giờ Cut-off (khóa SKIP LOCKED + báo vận đơn FIFO)."""
-    return express_push_order(order_code)
-
-
-@app.post(
-    "/internal/orders/{order_code}/push-vietship",
-    tags=["Internal - Đồng bộ VietShip"],
-    dependencies=[Depends(require_internal_api_key)],
-)
-def internal_push_order_to_vietship(order_code: str):
-    """Alias tương thích cũ — trỏ về cùng cửa đẩy Hỏa tốc an toàn."""
-    return express_push_order(order_code)
-
-
-class ResolveConflictPayload(BaseModel):
-    channel: str
-    sender_id: str
-    field: str
-    apply_value: bool = False
-
-
-@app.get(
-    "/internal/draft-context",
-    tags=["Internal - Draft Context Redis"],
-    dependencies=[Depends(require_internal_api_key)],
-)
-def internal_get_draft_context(channel: str = Query(...), sender_id: str = Query(...)):
-    """Đọc ngữ cảnh phiên nháp tư vấn từ Redis cho Cột 3 Web Hub."""
-    ctx, ok = load_draft_context(channel, sender_id)
-    return {"success": True, "redis_ok": ok, "data": ctx}
-
-
-@app.delete(
-    "/internal/draft-context",
-    tags=["Internal - Draft Context Redis"],
-    dependencies=[Depends(require_internal_api_key)],
-)
-def internal_delete_draft_context(channel: str = Query(...), sender_id: str = Query(...)):
-    """Xóa phiên nháp Redis sau khi nhân viên chốt hoặc hủy đơn."""
-    cleared = clear_draft_context(channel, sender_id)
-    return {"success": True, "cleared": cleared}
-
-
-@app.post(
-    "/internal/draft-context/resolve-conflict",
-    tags=["Internal - Draft Context Redis"],
-    dependencies=[Depends(require_internal_api_key)],
-)
-def internal_resolve_draft_conflict(payload: ResolveConflictPayload):
-    """Gỡ hoặc áp dụng một mục xung đột SĐT/địa chỉ trên Redis."""
-    ctx = resolve_draft_conflict(payload.channel, payload.sender_id, payload.field, payload.apply_value)
-    return {"success": True, "data": ctx}
 
 if __name__ == "__main__":
     import uvicorn

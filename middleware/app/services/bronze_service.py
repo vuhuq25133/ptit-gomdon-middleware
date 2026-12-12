@@ -35,7 +35,7 @@ def save_to_bronze(source_channel: str, source_order_id: str, raw_payload: dict)
         return None
 
 
-def update_bronze_status(raw_order_id: int, status: str, error_message: str = None):
+def update_bronze_status(raw_order_id: int, status: str, error_message: Optional[str] = None):
     """Cập nhật trạng thái xử lý của bản ghi Bronze sau khi Worker tiếp nhận"""
     with get_db() as cur:
         cur.execute(

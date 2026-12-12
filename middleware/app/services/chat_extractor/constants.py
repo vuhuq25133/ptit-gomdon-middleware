@@ -68,7 +68,7 @@ CATEGORY_KEYWORDS_MAP = [
 ]
 
 PHONE_REGEX = r"(?:(?:\+84|84|0)[\s.-]?[35789])(?:[\s.-]?\d){8}\b"
-STREET_HINT_REGEX = r"(?:^\s*\d+[A-Za-z0-9/]*\s+[A-Za-zÀ-ỹ]|\b(?:đường|duong|phố|pho|ngõ|ngo|ngách|ngach|quận|quan|phường|phuong|huyện|huyen|xã|xa|tổ|chung cư|chung cu|tòa|toa|số nhà|so nha|khu|ấp|thôn)\b)"
+STREET_HINT_REGEX = r"(?:^\s*\d+[A-Za-z0-9/]*\s+[A-Za-zÀ-ỹ]|\b(?:đường|duong|phố|pho|ngõ|ngo|ngách|ngach|hẻm|hem|kiệt|kiet|quận|quan|phường|phuong|huyện|huyen|xã|xa|tổ|chung cư|chung cu|cc|kđt|kdt|tòa|toa|tầng|tang|lô|lo|số nhà|so nha|khu|ấp|thôn)\b|\b(?:q|p|tp|tx|tt)\.\s*[A-Za-z0-9À-ỹ])"
 
 
 def is_cancel_or_negative_intent(text: str) -> bool:

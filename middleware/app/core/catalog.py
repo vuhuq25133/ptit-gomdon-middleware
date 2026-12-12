@@ -179,20 +179,31 @@ def get_product_by_sku(sku: str) -> Optional[Dict[str, Any]]:
     return PRODUCT_CATALOG.get(sku.strip().upper())
 
 
-def get_catalog_summary() -> Dict[str, Any]:
-    """Trả về toàn bộ 290 mã SKU gốc AW Store (kèm tồn kho khởi tạo) cho Landing Page & Web Hub"""
-    all_skus = [
-        {
-            "sku": sku,
-            "name": meta["name"],
-            "base_name": meta.get("base_name", meta["name"]),
-            "price": float(meta["price"]),
-            "category": meta.get("type", ""),
-            "size": meta.get("size", ""),
-            "stock": int(meta.get("stock", 20)),
-        }
-        for sku, meta in PRODUCT_CATALOG.items()
-    ]
+def get_catalog_summary(
+    sold_map: Optional[Dict[str, int]] = None,
+    stock_live: bool = False,
+) -> Dict[str, Any]:
+    """Trả về toàn bộ 290 mã SKU gốc AW Store kèm tồn kho live (K6) cho Landing Page & Web Hub."""
+    usage = sold_map or {}
+    all_skus = []
+    for sku, meta in PRODUCT_CATALOG.items():
+        initial_stock = int(meta.get("stock", 20))
+        sold_qty = max(0, usage.get(sku, 0))
+        available_stock = max(0, initial_stock - sold_qty)
+        all_skus.append(
+            {
+                "sku": sku,
+                "name": meta["name"],
+                "base_name": meta.get("base_name", meta["name"]),
+                "price": float(meta["price"]),
+                "category": meta.get("type", ""),
+                "size": meta.get("size", ""),
+                "stock": initial_stock,
+                "initial_stock": initial_stock,
+                "sold_qty": sold_qty,
+                "available_stock": available_stock,
+            }
+        )
     return {
         "sizes": SIZES,
         "categories": [
@@ -205,4 +216,5 @@ def get_catalog_summary() -> Dict[str, Any]:
         "skus": all_skus,
         "total_base_products": len(BASE_PRODUCTS),
         "total_skus": len(all_skus),
+        "stock_live": stock_live,
     }

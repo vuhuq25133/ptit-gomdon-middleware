@@ -1,4 +1,5 @@
 import json
+import re
 import unicodedata
 import urllib.error
 import urllib.request
@@ -60,11 +61,50 @@ def build_tracking_message(
     return "\n".join(lines)
 
 
+def build_status_update_message(
+    order_codes: Sequence[str],
+    tracking_code: str,
+    new_status: str,
+    note: Optional[str] = None,
+) -> str:
+    """Soạn tin nhắn cập nhật trạng thái vận chuyển từ VietShip (hỗ trợ đơn lẻ và kiện gộp)."""
+    codes = [c for c in order_codes if c]
+    if len(codes) > 1:
+        subject = f"Kiện gộp {len(codes)} đơn hàng ({', '.join(codes)})"
+    elif len(codes) == 1:
+        subject = f"Đơn hàng {codes[0]}"
+    else:
+        subject = "Đơn hàng của bạn"
+
+    status_key = (new_status or "").strip().lower()
+    if status_key == "packed":
+        body = f"{subject} đã được VietShip đóng gói xong và sẵn sàng bàn giao giao hàng."
+    elif status_key == "shipping":
+        body = f"{subject} đang trên đường giao đến bạn. Vui lòng chú ý điện thoại nhận hàng."
+    elif status_key == "delivered":
+        body = f"{subject} đã giao thành công. Cảm ơn bạn đã mua sắm tại AW Store!"
+    elif status_key == "returned":
+        body = f"{subject} đã được hoàn về kho theo cập nhật từ VietShip. Nếu cần hỗ trợ giao lại, vui lòng nhắn cho shop."
+    else:
+        body = f"{subject} vừa được VietShip cập nhật trạng thái: {status_key}."
+
+    lines = [body, f"Mã vận đơn: {tracking_code}"]
+    clean_note = (note or "").strip()
+    if clean_note:
+        lines.append(f"Ghi chú: {clean_note}")
+    return "\n".join(lines)
+
+
 def dispatch_channel_message(channel: str, recipient_id: str, text: str) -> Dict[str, Any]:
-    """Gửi tin nhắn thật ra Facebook Send API hoặc Zalo Bridge."""
+    """Gửi tin nhắn thật ra Facebook Send API hoặc Zalo Bridge (bỏ qua gọi ngoài nếu là mã demo)."""
     clean_text = (text or "").strip()
-    if not recipient_id or not clean_text:
+    clean_recipient = str(recipient_id or "").strip()
+    if not clean_recipient or not clean_text:
         return {"delivered": False, "retryable": False, "reason": "missing_recipient_or_text"}
+
+    # Mã định danh demo/giả lập (VD: FB_HDA_DEMO05, ZALO_HDA_DEMO06, PSID_...) không phải UID số thật -> lưu thẳng DB, không đẩy DLQ
+    if not re.fullmatch(r"\d+", clean_recipient):
+        return {"delivered": False, "retryable": False, "reason": "demo_recipient_id"}
 
     if channel == "facebook":
         token = settings.FB_PAGE_ACCESS_TOKEN

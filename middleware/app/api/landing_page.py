@@ -11,6 +11,7 @@ from app.core.rabbitmq_client import publish_order_event
 from app.core.security import enforce_landing_rate_limit, mask_phone
 from app.services.inventory_service import (
     InsufficientStockError,
+    get_live_sold_map,
     save_landing_order_with_stock_guard,
 )
 from app.schemas.order import LandingPageOrderIn, InboundResponse
@@ -20,10 +21,11 @@ router = APIRouter(prefix="/landing-page", tags=["Landing Page Ingestion"])
 
 @router.get(
     "/catalog",
-    summary="Lấy danh mục sản phẩm AW Store (58 mẫu x 5 size = 290 SKU)"
+    summary="Lấy danh mục sản phẩm AW Store (58 mẫu x 5 size = 290 SKU) kèm tồn kho live"
 )
 def get_landing_catalog():
-    return get_catalog_summary()
+    sold_map, stock_live = get_live_sold_map(include_pending_bronze=True)
+    return get_catalog_summary(sold_map=sold_map, stock_live=stock_live)
 
 
 @router.post(

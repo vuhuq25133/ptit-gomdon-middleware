@@ -330,6 +330,7 @@
             </div>
             <button type="button" id="btnAddItem" class="btn-add-item">+ Thêm vào đơn</button>
           </div>
+          <div id="liveStockHint" style="font-size:12px;color:#0f766e;margin-bottom:10px;font-weight:500;"></div>
 
           <!-- Giỏ hàng -->
           <div class="cart-list" id="cartList"></div>
@@ -347,12 +348,12 @@
         </div>
 
         <button type="submit" id="btnSubmit" class="btn-submit">
-          🚀 XÁC NHẬN ĐẶT HÀNG (CHECKOUT)
+          XÁC NHẬN ĐẶT HÀNG (CHECKOUT)
         </button>
       </form>
 
       <div id="alertBox" class="alert-box">
-        <h4>🎉 ĐẶT HÀNG THÀNH CÔNG!</h4>
+        <h4>ĐẶT HÀNG THÀNH CÔNG</h4>
         <div id="orderInfo"></div>
       </div>
     </div>
@@ -364,6 +365,7 @@
 
   <script>
     let allBaseProducts = [];
+    let skuStockMap = {};
     let currentCategory = 'all';
     let cartItems = []; // [{ sku, baseCode, name, size, price, quantity }]
 
@@ -371,6 +373,7 @@
     const sizeSelect = document.getElementById('sizeSelect');
     const itemQtyInput = document.getElementById('itemQtyInput');
     const btnAddItem = document.getElementById('btnAddItem');
+    const liveStockHint = document.getElementById('liveStockHint');
     const cartList = document.getElementById('cartList');
     const totalQtyLabel = document.getElementById('totalQtyLabel');
     const totalAmountLabel = document.getElementById('totalAmountLabel');
@@ -378,6 +381,34 @@
 
     function formatVND(amount) {
       return Number(amount).toLocaleString('vi-VN') + ' đ';
+    }
+
+    function getSelectedSkuCode() {
+      const code = baseProductSelect.value;
+      const size = sizeSelect.value || 'L';
+      return code ? `${code}-${size}` : '';
+    }
+
+    function updateLiveStockHint() {
+      const sku = getSelectedSkuCode();
+      const info = skuStockMap[sku];
+      if (!info) {
+        liveStockHint.innerText = '';
+        btnAddItem.disabled = false;
+        return;
+      }
+      const avail = Number(info.available_stock ?? 0);
+      const sold = Number(info.sold_qty ?? 0);
+      if (avail <= 0) {
+        liveStockHint.style.color = '#dc2626';
+        liveStockHint.innerText = `Mã ${sku}: Tạm hết hàng (đã bán/giữ ${sold}). Vui lòng chọn size hoặc mẫu khác.`;
+        btnAddItem.disabled = true;
+      } else {
+        liveStockHint.style.color = avail <= 3 ? '#d97706' : '#0f766e';
+        liveStockHint.innerText = `Mã ${sku}: Còn ${avail} sản phẩm khả dụng (đã giữ/bán ${sold}).`;
+        itemQtyInput.max = String(avail);
+        btnAddItem.disabled = false;
+      }
     }
 
     function renderProductDropdown() {
@@ -388,6 +419,7 @@
       baseProductSelect.innerHTML = filtered.map(p =>
         `<option value="${p.code}">${p.name} — ${formatVND(p.price)}</option>`
       ).join('');
+      updateLiveStockHint();
     }
 
     function addSelectedToCart() {
@@ -398,8 +430,15 @@
       const size = sizeSelect.value || 'L';
       const qty = Math.max(1, parseInt(itemQtyInput.value) || 1);
       const sku = `${base.code}-${size}`;
-
+      const stockInfo = skuStockMap[sku];
+      const avail = stockInfo ? Number(stockInfo.available_stock ?? 0) : 99;
       const existing = cartItems.find(item => item.sku === sku);
+      const nextQty = (existing ? existing.quantity : 0) + qty;
+      if (stockInfo && nextQty > avail) {
+        alert(`Mã ${sku} chỉ còn ${avail} sản phẩm khả dụng.`);
+        return;
+      }
+
       if (existing) {
         existing.quantity += qty;
       } else {
@@ -465,15 +504,22 @@
       totalAmountLabel.innerText = formatVND(totalAmt);
     }
 
-    async function loadCatalog() {
+    async function loadCatalog(keepCart = false) {
       try {
         const res = await fetch('/inbound/landing-page/catalog');
         const data = await res.json();
         allBaseProducts = data.base_products || [];
-        renderProductDropdown();
-        // Thêm sẵn 1 mẫu đầu tiên vào giỏ
-        if (allBaseProducts.length > 0) {
-          addSelectedToCart();
+        skuStockMap = {};
+        for (const item of (data.skus || [])) {
+          skuStockMap[item.sku] = item;
+        }
+        if (!keepCart) {
+          renderProductDropdown();
+          if (allBaseProducts.length > 0 && cartItems.length === 0) {
+            addSelectedToCart();
+          }
+        } else {
+          updateLiveStockHint();
         }
       } catch (e) {
         console.error('Không thể tải catalog:', e);
@@ -490,8 +536,8 @@
       renderCart();
     });
 
-    baseProductSelect.addEventListener('change', renderCart);
-    sizeSelect.addEventListener('change', renderCart);
+    baseProductSelect.addEventListener('change', () => { updateLiveStockHint(); renderCart(); });
+    sizeSelect.addEventListener('change', () => { updateLiveStockHint(); renderCart(); });
     itemQtyInput.addEventListener('input', renderCart);
     btnAddItem.addEventListener('click', addSelectedToCart);
 
@@ -507,8 +553,9 @@
       if (cartItems.length === 0) {
         addSelectedToCart();
       }
+      if (cartItems.length === 0) return;
 
-      btnSubmit.innerText = "⏳ Đang xử lý đơn hàng...";
+      btnSubmit.innerText = "Đang xử lý đơn hàng...";
       btnSubmit.disabled = true;
       alertBox.style.display = "none";
 
@@ -541,16 +588,17 @@
           `;
           alertBox.style.display = "block";
           alertBox.scrollIntoView({ behavior: 'smooth' });
+          await loadCatalog(true);
         } else {
           const errDetail = Array.isArray(data.detail)
             ? data.detail.map(d => d.msg).join(', ')
             : (data.detail || data.message || "Không thể tiếp nhận đơn");
-          alert("⚠️ Thông báo: " + errDetail);
+          alert("Thông báo: " + errDetail);
         }
       } catch (err) {
         alert("Lỗi kết nối tới Gateway: " + err.message);
       } finally {
-        btnSubmit.innerText = "🚀 XÁC NHẬN ĐẶT HÀNG (CHECKOUT)";
+        btnSubmit.innerText = "XÁC NHẬN ĐẶT HÀNG (CHECKOUT)";
         btnSubmit.disabled = false;
       }
     });

@@ -81,6 +81,45 @@ def check_stock_with_lock_in_cur(cur, items: List[Dict[str, Any]], include_pendi
         raise InsufficientStockError(shortages)
 
 
+def get_live_sold_map(include_pending_bronze: bool = True) -> tuple[Dict[str, int], bool]:
+    """Truy vấn tổng số lượng đã bán/giữ tồn thực tế theo từng SKU (status NOT IN draft/cancelled/returned) cho K6."""
+    sold_map: Dict[str, int] = {}
+    try:
+        with get_db() as cur:
+            cur.execute(
+                """
+                SELECT oi.sku, COALESCE(SUM(oi.quantity), 0)::int AS sold_qty
+                FROM order_items oi
+                JOIN orders o ON o.id = oi.order_id
+                WHERE o.status NOT IN ('draft', 'cancelled', 'returned')
+                GROUP BY oi.sku;
+                """
+            )
+            for row in cur.fetchall():
+                sku = str(row["sku"] or "").strip().upper()
+                if sku:
+                    sold_map[sku] = int(row["sold_qty"] or 0)
+
+            if include_pending_bronze:
+                cur.execute(
+                    """
+                    SELECT raw_payload->'validated_items' AS items
+                    FROM raw_orders
+                    WHERE source_channel = 'landing_page'
+                      AND process_status = 'pending';
+                    """
+                )
+                for row in cur.fetchall():
+                    for p_item in (row.get("items") or []):
+                        p_sku = str(p_item.get("sku") or "").strip().upper()
+                        if p_sku:
+                            sold_map[p_sku] = sold_map.get(p_sku, 0) + int(p_item.get("quantity") or 0)
+        return sold_map, True
+    except Exception as exc:
+        print(f"[!] [INVENTORY LIVE] Không thể truy vấn tồn kho live ({exc}), dùng tồn khởi tạo mặc định.")
+        return {}, False
+
+
 def save_landing_order_with_stock_guard(
     source_order_id: str,
     raw_payload: Dict[str, Any],
@@ -105,4 +144,7 @@ def save_landing_order_with_stock_guard(
             "SELECT id FROM raw_orders WHERE source_channel = 'landing_page' AND source_order_id = %s;",
             (source_order_id,),
         )
-        return int(cur.fetchone()["id"])
+        existing = cur.fetchone()
+        if not existing:
+            raise RuntimeError(f"Không tìm thấy bản ghi Bronze vừa lưu cho {source_order_id}")
+        return int(existing["id"])

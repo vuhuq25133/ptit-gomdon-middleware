@@ -42,7 +42,9 @@ def _extract_quantity_from_clause(clause_lower: str, default_qty: Optional[int] 
         cleaned,
     )
     if qty_match:
-        return max(1, int(qty_match.group(1)))
+        val = int(qty_match.group(1))
+        if 1 <= val <= 50:
+            return val
 
     qty_x = re.search(r"\b[xX×]\s*(\d{1,2})\b|\b(\d{1,2})\s*[xX×]\b", cleaned)
     if qty_x:
@@ -119,32 +121,32 @@ def _find_base_by_code(code: str) -> Optional[Dict[str, Any]]:
     return next((b for b in BASE_PRODUCTS if b["code"] == code), None)
 
 
-def _match_product_base(clause: str, clause_lower: str) -> Tuple[Optional[str], Optional[str], bool]:
-    """Trả về (base_code, explicit_sku_with_size, is_generic) nếu khớp sản phẩm."""
+def _match_product_base(clause: str, clause_lower: str) -> Tuple[Optional[str], Optional[str], bool, Optional[str]]:
+    """Trả về (base_code, explicit_sku_with_size, is_generic, matched_keyword) nếu khớp sản phẩm."""
     sku_direct = re.search(r"\b(AW-[A-Z0-9]+-[A-Z0-9]+(?:-(?:XXL|XL|S|M|L))?)\b", clause.upper())
     if sku_direct:
         raw_code = sku_direct.group(1)
         if raw_code in PRODUCT_CATALOG:
-            return raw_code.rsplit("-", 1)[0], raw_code, False
+            return raw_code.rsplit("-", 1)[0], raw_code, False, raw_code.lower()
         if _find_base_by_code(raw_code):
-            return raw_code, None, False
+            return raw_code, None, False, raw_code.lower()
 
-    best_base, best_len = None, 0
+    best_base, best_kw = None, ""
     for base in BASE_PRODUCTS:
         all_kws = [base["name"].lower().replace('"', "")] + [k.lower() for k in base.get("keywords", [])]
         for kw in all_kws:
-            if kw in clause_lower and len(kw) > best_len:
-                best_base, best_len = base, len(kw)
+            if kw in clause_lower and len(kw) > len(best_kw):
+                best_base, best_kw = base, kw
     if best_base:
-        return best_base["code"], None, False
+        return best_base["code"], None, False, best_kw
 
     for cat_key, kw_list in CATEGORY_KEYWORDS_MAP:
         if any(re.search(r"\b" + re.escape(k) + r"\b", clause_lower) for k in kw_list):
-            return DEFAULT_MODEL_BY_CATEGORY[cat_key], None, False
+            return DEFAULT_MODEL_BY_CATEGORY[cat_key], None, False, None
 
     if re.search(r"\b(?:áo|ao)\b", clause_lower):
-        return DEFAULT_MODEL_BY_CATEGORY["shirt"], None, True
-    return None, None, False
+        return DEFAULT_MODEL_BY_CATEGORY["shirt"], None, True, None
+    return None, None, False, None
 
 
 def _extract_single_clause_item(clause: str, require_explicit_size: bool = False) -> Optional[Dict[str, Any]]:
@@ -152,20 +154,22 @@ def _extract_single_clause_item(clause: str, require_explicit_size: bool = False
     clause_lower = clause.lower().strip()
     if not clause_lower or is_cancel_or_negative_intent(clause_lower):
         return None
-    if re.match(r"^(?:đ/c|đc|địa chỉ|dia chi|sđt|sdt)\b", clause_lower):
+    if re.match(r"^(?:đ/c|đc|dc|địa chỉ|dia chi|sđt|sdt)\b", clause_lower) and not _has_product_mention(clause_lower):
         return None
 
     product_part = re.split(
-        r"\b(?:đ/c|đc|địa chỉ|dia chi|giao\s+(?:đến|về|qua)?|ship\s+(?:đến|về|qua)|về\s+\d)\b",
+        r"\b(?:đ/c|đc|dc|địa chỉ|dia chi|giao\s+(?:đến|về|qua|den|ve)?|ship\s+(?:đến|về|qua|den|ve)|về\s+\d|ve\s+\d)\b|,\s*ship\s+\d",
         clause, maxsplit=1, flags=re.IGNORECASE,
     )[0]
     product_lower = product_part.lower().strip() or clause_lower
 
-    base_code, direct_sku, is_generic = _match_product_base(product_part, product_lower)
+    base_code, direct_sku, is_generic, matched_kw = _match_product_base(product_part, product_lower)
     if not base_code:
         return None
 
-    raw_qty = _extract_quantity_from_clause(product_lower, default_qty=None)
+    # Loại tên mẫu sản phẩm (VD: "wow 97 jersey", "walker 8 hockey") trước khi tách số lượng để tránh nhầm số hiệu mẫu thành SL
+    qty_scope = product_lower.replace(matched_kw, " sản_phẩm ") if matched_kw else product_lower
+    raw_qty = _extract_quantity_from_clause(qty_scope, default_qty=None)
     qty = raw_qty if raw_qty is not None else 1
     qty_explicit = raw_qty is not None
 

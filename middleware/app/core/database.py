@@ -1,5 +1,8 @@
 import threading
+import time
 from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Optional
 from psycopg2 import pool
 from psycopg2.extras import RealDictCursor
 from app.core.config import settings
@@ -8,6 +11,8 @@ from app.core.catalog import PRODUCT_CATALOG
 # Hồ chứa kết nối dùng chung (Thread-safe Connection Pool)
 _db_pool: pool.ThreadedConnectionPool | None = None
 _pool_lock = threading.Lock()
+# Cursor của transaction nguyên tử đang mở trên luồng/context hiện tại (cho phép lồng get_db())
+_active_tx_cur: ContextVar[Any] = ContextVar("active_tx_cur", default=None)
 
 
 def get_db_pool() -> pool.ThreadedConnectionPool:
@@ -29,8 +34,51 @@ def get_db_pool() -> pool.ThreadedConnectionPool:
 
 
 @contextmanager
+def db_transaction(advisory_lock_key: Optional[str] = None):
+    """Mở 1 transaction nguyên tử kèm khóa pg_advisory_xact_lock tùy chọn; mọi get_db() bên trong dùng chung cursor."""
+    existing = _active_tx_cur.get()
+    if existing is not None:
+        if advisory_lock_key:
+            existing.execute("SELECT pg_advisory_xact_lock(hashtext(%s));", (advisory_lock_key,))
+        yield existing
+        return
+
+    db_pool = get_db_pool()
+    conn = db_pool.getconn()
+    if conn.closed != 0:
+        db_pool.putconn(conn, close=True)
+        conn = db_pool.getconn()
+
+    conn.autocommit = False
+    cur = None
+    token = None
+    try:
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        if advisory_lock_key:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s));", (advisory_lock_key,))
+        token = _active_tx_cur.set(cur)
+        yield cur
+        conn.commit()
+    except Exception:
+        if conn.closed == 0:
+            conn.rollback()
+        raise
+    finally:
+        if token is not None:
+            _active_tx_cur.reset(token)
+        if cur is not None and not cur.closed:
+            cur.close()
+        db_pool.putconn(conn, close=(conn.closed != 0))
+
+
+@contextmanager
 def get_db():
-    """Mượn 1 kết nối đang mở sẵn từ Connection Pool (tốn ~0ms thay vì mở TCP mới),"""
+    """Mượn 1 kết nối từ Pool (hoặc tái sử dụng cursor của db_transaction đang mở trên cùng luồng)."""
+    existing = _active_tx_cur.get()
+    if existing is not None:
+        yield existing
+        return
+
     db_pool = get_db_pool()
     conn = db_pool.getconn()
     # Nếu kết nối trong pool bị đứt bất thường thì hủy và lấy kết nối mới
@@ -53,6 +101,21 @@ def get_db():
             cur.close()
         # Trả kết nối về pool để tái sử dụng
         db_pool.putconn(conn, close=(conn.closed != 0))
+
+
+def check_db_health() -> tuple[bool, float, Optional[str]]:
+    """Kiểm tra kết nối PostgreSQL thật bằng truy vấn SELECT 1 và trả về (ok, latency_ms, error)."""
+    start = time.perf_counter()
+    try:
+        with get_db() as cur:
+            cur.execute("SELECT 1 AS ok;")
+            row = cur.fetchone()
+            ok = bool(row and row.get("ok") == 1)
+        latency_ms = round((time.perf_counter() - start) * 1000, 2)
+        return ok, latency_ms, None if ok else "SELECT 1 returned unexpected result"
+    except Exception as exc:
+        latency_ms = round((time.perf_counter() - start) * 1000, 2)
+        return False, latency_ms, str(exc)
 
 
 def ensure_schema_and_catalog():

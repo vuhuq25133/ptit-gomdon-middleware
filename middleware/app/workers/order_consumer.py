@@ -21,6 +21,7 @@ from app.workers.handlers.facebook_handler import handle_facebook_message
 from app.workers.handlers.zalo_handler import handle_zalo_message
 from app.workers.handlers.shopee_handler import handle_shopee_order
 from app.workers.handlers.tiktok_handler import handle_tiktok_order
+from app.workers.handlers.vietship_status_handler import handle_vietship_status_callback
 
 # Bản đồ đăng ký các bộ xử lý theo kênh bán (Registry Pattern)
 CHANNEL_HANDLERS = {
@@ -29,6 +30,7 @@ CHANNEL_HANDLERS = {
     "zalo": handle_zalo_message,
     "shopee": handle_shopee_order,
     "tiktok": handle_tiktok_order,
+    "vietship_status": handle_vietship_status_callback,
 }
 
 # Retry Exponential Backoff: 1s -> 2s -> 4s

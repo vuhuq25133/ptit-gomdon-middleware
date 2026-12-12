@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from app.services.silver_service.phone_sku import _get_db
 
@@ -19,13 +19,18 @@ def get_or_create_conversation(
         )
         existing = cur.fetchone()
         if existing:
-            updates, params = [], []
+            updates: list[str] = []
+            params: list[Any] = []
             if customer_id and not existing["customer_id"]:
                 updates.append("customer_id = %s")
                 params.append(customer_id)
-            if sender_name and not existing.get("sender_name"):
-                updates.append("sender_name = %s")
-                params.append(sender_name)
+            if sender_name:
+                cur_name = existing.get("sender_name") or ""
+                is_placeholder = (not cur_name) or cur_name.startswith("Khách Facebook") or cur_name.startswith("Khách Zalo")
+                is_real_incoming = not (sender_name.startswith("Khách Facebook") or sender_name.startswith("Khách Zalo"))
+                if not cur_name or (is_placeholder and is_real_incoming):
+                    updates.append("sender_name = %s")
+                    params.append(sender_name)
             if sender_avatar and not existing.get("sender_avatar"):
                 updates.append("sender_avatar = %s")
                 params.append(sender_avatar)
@@ -41,7 +46,10 @@ def get_or_create_conversation(
             """,
             (channel, channel_conversation_id, customer_id, sender_name, sender_avatar),
         )
-        return cur.fetchone()["id"]
+        created = cur.fetchone()
+        if not created:
+            raise RuntimeError(f"Không tạo được cuộc hội thoại {channel}:{channel_conversation_id}")
+        return int(created["id"])
 
 
 def save_chat_message(
