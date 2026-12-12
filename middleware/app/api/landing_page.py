@@ -2,12 +2,13 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.config import settings
 from app.core.catalog import get_product_by_sku, get_catalog_summary
 from app.core.redis_client import check_and_set_dedup
 from app.core.rabbitmq_client import publish_order_event
+from app.core.security import enforce_landing_rate_limit, mask_phone
 from app.services.inventory_service import (
     InsufficientStockError,
     save_landing_order_with_stock_guard,
@@ -28,7 +29,8 @@ def get_landing_catalog():
 @router.post(
     "",
     response_model=InboundResponse,
-    summary="Tiếp nhận đơn hàng Checkout từ Landing Page"
+    summary="Tiếp nhận đơn hàng Checkout từ Landing Page",
+    dependencies=[Depends(enforce_landing_rate_limit)],
 )
 def receive_landing_page_order(order: LandingPageOrderIn):
     start_time = time.time()
@@ -143,14 +145,10 @@ def receive_landing_page_order(order: LandingPageOrderIn):
     duration_ms = round((time.time() - start_time) * 1000, 2)
     items_summary = ", ".join(f"{i['sku']} x{i['quantity']}" for i in validated_items)
 
-    print("\n" + "=" * 70)
-    print(f"[GATEWAY INGESTION] TIEP NHAN THANH CONG (Thoi gian: {duration_ms} ms)")
-    print(f"   * Ma don nguon:    {source_order_id}")
-    print(f"   * Bronze Record:   ID #{raw_order_id} (Bang raw_orders)")
-    print(f"   * Khach hang:      {order.full_name} ({order.phone})")
-    print(f"   * San pham:        {items_summary} | Tong: {total_amount:,.0f} VND")
-    print(f"   * RabbitMQ Queue:  orders.inbound.queue (Routing key: {settings.ROUTING_KEY_LANDING})")
-    print("=" * 70 + "\n")
+    print(
+        f"[GATEWAY INGESTION] OK ({duration_ms}ms) | {source_order_id} | Bronze #{raw_order_id} | "
+        f"{order.full_name} ({mask_phone(order.phone)}) | {items_summary} | {total_amount:,.0f} VND"
+    )
 
     return InboundResponse(
         status="success",

@@ -8,7 +8,7 @@ param(
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$RepoDir      = $PSScriptRoot
+$RepoDir      = Split-Path $PSScriptRoot -Parent
 $WorkspaceDir = Split-Path $RepoDir -Parent
 $MwDir        = Join-Path $RepoDir "middleware"
 $ZaloDir      = Join-Path $RepoDir "zalo-bridge"
@@ -62,7 +62,7 @@ Write-Host "=== GOMDON HUB - ONE-CLICK STARTUP ===" -ForegroundColor Cyan
 Write-Host "[1/3] Khoi dong ha tang Docker (Postgres, Redis, RabbitMQ, pgweb)..." -ForegroundColor White
 $null = docker info 2>&1
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "[ERR] Docker Desktop chua chay. Hay mo Docker Desktop truoc roi chay lai .\start-all.ps1" -ForegroundColor Red
+    Write-Host "[ERR] Docker Desktop chua chay. Hay mo Docker Desktop truoc roi chay lai .\bin\start-all.ps1" -ForegroundColor Red
     return
 }
 
@@ -182,7 +182,7 @@ if (-not $NoTunnel) {
     Write-Host "  ngrok Inspector:   http://127.0.0.1:4040"
 }
 Write-Host ""
-Write-Host "Dung toan bo dich vu bang lenh: .\stop-all.ps1" -ForegroundColor DarkGray
+Write-Host "Dung toan bo dich vu bang lenh: .\bin\stop-all.ps1" -ForegroundColor DarkGray
 
 if (-not $NoBrowser -and $hasWebFe -and (Test-PortOpen 3000)) {
     Start-Process "http://localhost:3000"

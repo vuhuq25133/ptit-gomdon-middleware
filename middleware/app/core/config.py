@@ -15,26 +15,36 @@ load_dotenv(dotenv_path=env_path)
 
 class Settings:
     APP_NAME: str = os.getenv("APP_NAME", "Gom Đơn Đa Nền Tảng")
+    APP_ENV: str = os.getenv("APP_ENV", "development").strip().lower()
     APP_PORT: int = int(os.getenv("APP_PORT", "8000"))
     DEBUG: bool = os.getenv("DEBUG", "True").lower() == "true"
 
-    # PostgreSQL
+    # PostgreSQL (đọc mật khẩu thuần từ .env, không hardcode trong mã nguồn)
     POSTGRES_HOST: str = os.getenv("POSTGRES_HOST", "127.0.0.1")
     POSTGRES_PORT: int = int(os.getenv("POSTGRES_PORT", "5432"))
     POSTGRES_USER: str = os.getenv("POSTGRES_USER", "postgres")
-    POSTGRES_PASSWORD: str = os.getenv("POSTGRES_PASSWORD", "StrongPassword@2026")
+    POSTGRES_PASSWORD: str = os.getenv("POSTGRES_PASSWORD", "")
     POSTGRES_DB: str = os.getenv("POSTGRES_DB", "gomdon_db")
 
     # Redis
     REDIS_HOST: str = os.getenv("REDIS_HOST", "127.0.0.1")
     REDIS_PORT: int = int(os.getenv("REDIS_PORT", "6379"))
-    REDIS_PASSWORD: str = os.getenv("REDIS_PASSWORD", "RedisPass@2026")
+    REDIS_PASSWORD: str = os.getenv("REDIS_PASSWORD", "")
 
     # RabbitMQ
     RABBITMQ_HOST: str = os.getenv("RABBITMQ_HOST", "127.0.0.1")
     RABBITMQ_PORT: int = int(os.getenv("RABBITMQ_PORT", "5672"))
     RABBITMQ_USER: str = os.getenv("RABBITMQ_USER", "admin")
-    RABBITMQ_PASSWORD: str = os.getenv("RABBITMQ_PASSWORD", "RabbitAdmin@2026")
+    RABBITMQ_PASSWORD: str = os.getenv("RABBITMQ_PASSWORD", "")
+
+    # Bảo mật nội bộ & chữ ký Webhook HMAC-SHA256
+    INTERNAL_API_KEY: str = os.getenv("INTERNAL_API_KEY", "")
+    FB_APP_SECRET: str = os.getenv("FB_APP_SECRET", "")
+    SHOPEE_WEBHOOK_SECRET: str = os.getenv("SHOPEE_WEBHOOK_SECRET", "")
+    TIKTOK_WEBHOOK_SECRET: str = os.getenv("TIKTOK_WEBHOOK_SECRET", "")
+    VIETSHIP_WEBHOOK_SECRET: str = os.getenv("VIETSHIP_WEBHOOK_SECRET", "")
+    LANDING_RATE_LIMIT_MAX: int = int(os.getenv("LANDING_RATE_LIMIT_MAX", "20"))
+    LANDING_RATE_LIMIT_WINDOW_SECONDS: int = int(os.getenv("LANDING_RATE_LIMIT_WINDOW_SECONDS", "60"))
 
     # RabbitMQ Topology (Inbound, Outbound Notify FIFO & Dead Letter Queue)
     EXCHANGE_NAME: str = "orders.exchange"
@@ -49,12 +59,12 @@ class Settings:
 
     # Nguồn 2: Kênh Facebook Fanpage (Messenger Webhook)
     ROUTING_KEY_FACEBOOK_MESSAGE: str = "order.facebook.message"
-    FB_VERIFY_TOKEN: str = os.getenv("META_VERIFY_TOKEN", os.getenv("FB_VERIFY_TOKEN", "ptit_webhook_secret_token_2026"))
+    FB_VERIFY_TOKEN: str = os.getenv("META_VERIFY_TOKEN", os.getenv("FB_VERIFY_TOKEN", ""))
     FB_PAGE_ACCESS_TOKEN: str = os.getenv("FB_PAGE_ACCESS_TOKEN", "")
 
     # Nguồn 3: Kênh Zalo OA / Bridge
     ROUTING_KEY_ZALO: str = "order.zalo.message"
-    ZALO_OA_SECRET_KEY: str = os.getenv("ZALO_OA_SECRET_KEY", "zalo_oa_mock_secret_2026")
+    ZALO_OA_SECRET_KEY: str = os.getenv("ZALO_OA_SECRET_KEY", "")
     ZALO_BRIDGE_URL: str = os.getenv("ZALO_BRIDGE_URL", "http://127.0.0.1:5000/zalo/send")
 
     # Nguồn 4 & 5: Sàn Shopee & TikTok Shop

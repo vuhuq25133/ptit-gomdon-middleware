@@ -1,10 +1,13 @@
+import hmac
 import time
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 
 from app.core.config import settings
 from app.core.rabbitmq_client import publish_order_event
+from app.core.security import mask_phones_in_text, verify_facebook_signature
 from app.services.bronze_service import save_to_bronze
 from app.schemas.facebook import FacebookWebhookPayload, FacebookWebhookResponse
 
@@ -22,20 +25,15 @@ def verify_facebook_webhook(
     hub_challenge: str = Query(..., alias="hub.challenge", description="Mã thử thách từ Meta")
 ):
     """Xác thực Webhook Meta Graph API"""
-    if hub_mode == "subscribe" and hub_verify_token == settings.FB_VERIFY_TOKEN:
-        print("\n" + "=" * 70)
-        print("[+] [FACEBOOK WEBHOOK] XAC THUC HUB CHALLENGE THANH CONG!")
-        print(f"   * Token:     {hub_verify_token}")
-        print(f"   * Challenge: {hub_challenge}")
-        print("=" * 70 + "\n")
+    if (
+        hub_mode == "subscribe"
+        and settings.FB_VERIFY_TOKEN
+        and hmac.compare_digest(hub_verify_token, settings.FB_VERIFY_TOKEN)
+    ):
+        print(f"[+] [FACEBOOK WEBHOOK] Xác thực Hub Challenge thành công (challenge={hub_challenge})")
         return hub_challenge
 
-    print("\n" + "=" * 70)
-    print("[-] [FACEBOOK WEBHOOK] XAC THUC THAT BAI: Token không khớp!")
-    print(f"   * Nhan duoc: {hub_verify_token}")
-    print(f"   * Ky vong:   {settings.FB_VERIFY_TOKEN}")
-    print("=" * 70 + "\n")
-
+    print("[-] [FACEBOOK WEBHOOK] Xác thực thất bại: Verify token không khớp.")
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail="Verification token mismatch"
@@ -45,7 +43,8 @@ def verify_facebook_webhook(
 @router.post(
     "/webhook",
     response_model=FacebookWebhookResponse,
-    summary="Tiếp nhận tin nhắn Facebook Messenger"
+    summary="Tiếp nhận tin nhắn Facebook Messenger",
+    dependencies=[Depends(verify_facebook_signature)],
 )
 async def receive_facebook_webhook(payload: FacebookWebhookPayload):
     """Cổng tiếp nhận sự kiện Facebook Messenger"""
@@ -71,28 +70,29 @@ async def receive_facebook_webhook(payload: FacebookWebhookPayload):
             message_text = event.message.text.strip()
             source_order_id = f"FB_{mid}"
 
-            # Lưu nguyên bản Tầng Bronze kèm khóa chống trùng (Idempotent)
+            # Lưu nguyên bản Tầng Bronze kèm khóa chống trùng (Idempotent) qua threadpool
             try:
-                raw_order_id = save_to_bronze(
+                raw_order_id = await run_in_threadpool(
+                    save_to_bronze,
                     source_channel="facebook",
                     source_order_id=source_order_id,
-                    raw_payload=payload.model_dump()
+                    raw_payload=payload.model_dump(),
                 )
             except Exception as e:
-                print(f"[-] [FACEBOOK INGESTION LOI BRONZE]: {str(e)}")
+                print(f"[-] [FACEBOOK INGESTION LOI BRONZE]: {mask_phones_in_text(str(e))}")
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Lỗi lưu trữ tầng Bronze Facebook: {str(e)}"
+                    detail="Lỗi lưu trữ tầng Bronze Facebook."
                 )
 
             # Bỏ qua nếu webhook bị Meta gửi trùng
             if raw_order_id is None:
-                print(f"[⚡ IDEMPOTENT SKIP] Tin nhắn Facebook {source_order_id} đã được xử lý trước đó, bỏ qua!")
+                print(f"[IDEMPOTENT SKIP] Tin nhắn Facebook {source_order_id} đã được xử lý trước đó.")
                 continue
 
             created_raw_order_ids.append(raw_order_id)
 
-            # Đẩy sự kiện vào RabbitMQ (order.facebook.message)
+            # Đẩy sự kiện vào RabbitMQ (order.facebook.message) qua threadpool
             message_payload = {
                 "raw_order_id": raw_order_id,
                 "source_channel": "facebook",
@@ -106,28 +106,24 @@ async def receive_facebook_webhook(payload: FacebookWebhookPayload):
             }
 
             try:
-                publish_order_event(
+                await run_in_threadpool(
+                    publish_order_event,
                     routing_key=settings.ROUTING_KEY_FACEBOOK_MESSAGE,
-                    message_dict=message_payload
+                    message_dict=message_payload,
                 )
                 processed_count += 1
             except Exception as e:
-                print(f"[-] [FACEBOOK INGESTION LOI RABBITMQ]: {str(e)}")
+                print(f"[-] [FACEBOOK INGESTION LOI RABBITMQ]: {mask_phones_in_text(str(e))}")
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Lỗi đẩy vào hàng đợi RabbitMQ: {str(e)}"
+                    detail="Lỗi đẩy sự kiện Facebook vào hàng đợi RabbitMQ."
                 )
 
             duration_ms = round((time.time() - start_time) * 1000, 2)
-            print("\n" + "=" * 70)
-            print(f"[FACEBOOK INGESTION] TIEP NHAN TIN NHAN THANH CONG ({duration_ms} ms)")
-            print(f"   * Fanpage ID:      {page_id}")
-            print(f"   * Khách hàng PSID: {sender_id}")
-            print(f"   * Message ID:      {mid}")
-            print(f"   * Bronze Record:   ID #{raw_order_id} (Bang raw_orders)")
-            print(f"   * Nội dung chat:   {message_text}")
-            print(f"   * RabbitMQ Queue:  orders.inbound.queue (Routing key: {settings.ROUTING_KEY_FACEBOOK_MESSAGE})")
-            print("=" * 70 + "\n")
+            print(
+                f"[FACEBOOK INGESTION] OK ({duration_ms}ms) | Page {page_id} | PSID {sender_id} | "
+                f"Bronze #{raw_order_id} | Chat: {mask_phones_in_text(message_text)}"
+            )
 
     return FacebookWebhookResponse(
         status="EVENT_RECEIVED",

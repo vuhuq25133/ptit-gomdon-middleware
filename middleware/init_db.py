@@ -8,12 +8,15 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
 import psycopg2
+from dotenv import load_dotenv
+
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 DB_HOST = os.getenv("POSTGRES_HOST", "127.0.0.1")
 DB_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
 DB_NAME = os.getenv("POSTGRES_DB", "gomdon_db")
 DB_USER = os.getenv("POSTGRES_USER", "postgres")
-DB_PASS = os.getenv("POSTGRES_PASSWORD", "StrongPassword@2026")
+DB_PASS = os.getenv("POSTGRES_PASSWORD", "")
 
 def init_database():
     print("=" * 70)
@@ -59,7 +62,8 @@ def init_database():
                 FROM information_schema.columns
                 WHERE table_name = '{table}';
             """)
-            col_count = cur.fetchone()[0]
+            row = cur.fetchone()
+            col_count = row[0] if row else 0
             print(f"   {i:02d}. Bảng: {table:<25} ({col_count} cột)")
 
         print("=" * 70)

@@ -1,18 +1,21 @@
 import time
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.config import settings
 from app.core.rabbitmq_client import publish_order_event
+from app.core.security import make_webhook_signature_verifier, mask_phones_in_text
 from app.services.bronze_service import save_to_bronze
 from app.schemas.zalo import ZaloWebhookPayload, ZaloWebhookResponse
 
 router = APIRouter(prefix="/zalo", tags=["Zalo Webhook (zca-js / Zalo OA)"])
+verify_zalo_signature = make_webhook_signature_verifier("ZALO_OA_SECRET_KEY", "Zalo")
 
 
 @router.post(
     "/webhook",
     response_model=ZaloWebhookResponse,
-    summary="Tiếp nhận tin nhắn Zalo thời gian thực"
+    summary="Tiếp nhận tin nhắn Zalo thời gian thực",
+    dependencies=[Depends(verify_zalo_signature)],
 )
 def receive_zalo_webhook(payload: ZaloWebhookPayload):
     start_time = time.time()
@@ -43,14 +46,14 @@ def receive_zalo_webhook(payload: ZaloWebhookPayload):
             raw_payload=payload.model_dump()
         )
     except Exception as e:
-        print(f"[-] [ZALO INGESTION LỖI BRONZE]: {str(e)}")
+        print(f"[-] [ZALO INGESTION LỖI BRONZE]: {mask_phones_in_text(str(e))}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Lỗi lưu trữ tầng Bronze Zalo: {str(e)}"
+            detail="Lỗi lưu trữ tầng Bronze Zalo."
         )
 
     if raw_order_id is None:
-        print(f"[⚡ IDEMPOTENT SKIP] Tin nhắn Zalo {source_order_id} đã được xử lý trước đó, bỏ qua!")
+        print(f"[IDEMPOTENT SKIP] Tin nhắn Zalo {source_order_id} đã được xử lý trước đó.")
         return ZaloWebhookResponse(status="EVENT_RECEIVED", processed_messages=0, raw_order_ids=[])
 
     # Đẩy sự kiện vào RabbitMQ (order.zalo.message)
@@ -73,21 +76,17 @@ def receive_zalo_webhook(payload: ZaloWebhookPayload):
             message_dict=message_payload
         )
     except Exception as e:
-        print(f"[-] [ZALO INGESTION LỖI RABBITMQ]: {str(e)}")
+        print(f"[-] [ZALO INGESTION LỖI RABBITMQ]: {mask_phones_in_text(str(e))}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Lỗi đẩy vào hàng đợi RabbitMQ: {str(e)}"
+            detail="Lỗi đẩy sự kiện Zalo vào hàng đợi RabbitMQ."
         )
 
     duration_ms = round((time.time() - start_time) * 1000, 2)
-    print("\n" + "=" * 70)
-    print(f"[ZALO INGESTION] TIẾP NHẬN TIN NHẮN ZALO THÀNH CÔNG ({duration_ms} ms)")
-    print(f"   * Khách hàng Zalo: {sender_name} (UID: {sender_id})")
-    print(f"   * Message ID:      {source_order_id}")
-    print(f"   * Bronze Record:   ID #{raw_order_id} (Bảng raw_orders)")
-    print(f"   * Nội dung chat:   {message_text}")
-    print(f"   * RabbitMQ Queue:  orders.inbound.queue (Routing key: {settings.ROUTING_KEY_ZALO})")
-    print("=" * 70 + "\n")
+    print(
+        f"[ZALO INGESTION] OK ({duration_ms}ms) | {sender_name} ({sender_id}) | "
+        f"Bronze #{raw_order_id} | Chat: {mask_phones_in_text(message_text)}"
+    )
 
     return ZaloWebhookResponse(
         status="EVENT_RECEIVED",

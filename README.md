@@ -58,9 +58,10 @@ ptit-gomdon-middleware/
 │   ├── mock_vietship.py    # Mock Server đối tác vận chuyển VietShip (:8001)
 │   ├── requirements.txt
 │   └── .env.example
-├── zalo-bridge/            # Cầu nối nhận/gửi tin nhắn Zalo (:5000)
-├── start-all.ps1           # Khởi chạy toàn bộ stack (kể cả repo ptit-gomdon-web)
-└── stop-all.ps1            # Dừng sạch toàn bộ dịch vụ
+├── bin/
+│   ├── start-all.ps1       # Khởi chạy toàn bộ stack (kể cả repo ptit-gomdon-web)
+│   └── stop-all.ps1        # Dừng sạch toàn bộ dịch vụ
+└── zalo-bridge/            # Cầu nối nhận/gửi tin nhắn Zalo (:5000)
 ```
 
 ## Cài đặt nhanh
@@ -96,11 +97,11 @@ npm install
 Từ thư mục gốc `ptit-gomdon-middleware`:
 
 ```powershell
-.\start-all.ps1                 # Bật Docker + 7 tab dịch vụ (Middleware, Zalo, Web Hub, ngrok)
-.\start-all.ps1 -NoTunnel       # Bỏ qua ngrok
-.\start-all.ps1 -NoZalo         # Bỏ qua Zalo Bridge
-.\stop-all.ps1                  # Dừng toàn bộ tiến trình dịch vụ
-.\stop-all.ps1 -StopDocker      # Dừng cả container Docker
+.\bin\start-all.ps1                 # Bật Docker + 7 tab dịch vụ (Middleware, Zalo, Web Hub, ngrok)
+.\bin\start-all.ps1 -NoTunnel       # Bỏ qua ngrok
+.\bin\start-all.ps1 -NoZalo         # Bỏ qua Zalo Bridge
+.\bin\stop-all.ps1                  # Dừng toàn bộ tiến trình dịch vụ
+.\bin\stop-all.ps1 -StopDocker      # Dừng cả container Docker
 ```
 
 ### Cách 2: Khởi chạy thủ công từng thành phần

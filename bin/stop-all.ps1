@@ -4,7 +4,7 @@ param(
 )
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$RepoDir = $PSScriptRoot
+$RepoDir = Split-Path $PSScriptRoot -Parent
 $MwDir   = Join-Path $RepoDir "middleware"
 
 Write-Host ""
@@ -73,7 +73,7 @@ if ($StopDocker) {
         Pop-Location
     }
 } else {
-    Write-Host "  [INFO] Giu nguyen container Docker (Postgres/Redis/RabbitMQ). Dung '.\stop-all.ps1 -StopDocker' neu muon tat han." -ForegroundColor DarkGray
+    Write-Host "  [INFO] Giu nguyen container Docker (Postgres/Redis/RabbitMQ). Dung '.\bin\stop-all.ps1 -StopDocker' neu muon tat han." -ForegroundColor DarkGray
 }
 
 Write-Host "=== HOAN TAT ===" -ForegroundColor Cyan

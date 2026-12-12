@@ -1,8 +1,9 @@
 import time
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.config import settings
 from app.core.rabbitmq_client import publish_order_event
+from app.core.security import make_webhook_signature_verifier
 from app.services.bronze_service import save_to_bronze
 from app.schemas.tiktok import (
     TIKTOK_PROCESSABLE_STATUSES,
@@ -11,12 +12,14 @@ from app.schemas.tiktok import (
 )
 
 router = APIRouter(prefix="/tiktok", tags=["TikTok Shop Partner API"])
+verify_tiktok_signature = make_webhook_signature_verifier("TIKTOK_WEBHOOK_SECRET", "TikTok")
 
 
 @router.post(
     "/webhook",
     response_model=TikTokWebhookResponse,
     summary="Tiếp nhận đơn hàng từ TikTok Shop Partner API",
+    dependencies=[Depends(verify_tiktok_signature)],
 )
 def receive_tiktok_webhook(payload: TikTokReadyOrder):
     start_time = time.time()

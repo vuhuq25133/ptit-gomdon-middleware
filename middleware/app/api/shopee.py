@@ -1,8 +1,9 @@
 import time
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.config import settings
 from app.core.rabbitmq_client import publish_order_event
+from app.core.security import make_webhook_signature_verifier
 from app.services.bronze_service import save_to_bronze
 from app.schemas.shopee import (
     SHOPEE_PROCESSABLE_STATUSES,
@@ -11,12 +12,14 @@ from app.schemas.shopee import (
 )
 
 router = APIRouter(prefix="/shopee", tags=["Shopee Open API"])
+verify_shopee_signature = make_webhook_signature_verifier("SHOPEE_WEBHOOK_SECRET", "Shopee")
 
 
 @router.post(
     "/webhook",
     response_model=ShopeeWebhookResponse,
     summary="Tiếp nhận đơn hàng từ Shopee Open API",
+    dependencies=[Depends(verify_shopee_signature)],
 )
 def receive_shopee_webhook(payload: ShopeeReadyOrder):
     start_time = time.time()

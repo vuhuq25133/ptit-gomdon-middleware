@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const express = require("express");
@@ -7,6 +8,34 @@ const FASTAPI_WEBHOOK_URL =
   process.env.FASTAPI_ZALO_WEBHOOK_URL || "http://127.0.0.1:8000/inbound/zalo/webhook";
 const CREDENTIALS_PATH = path.join(__dirname, "credentials.json");
 const QR_IMAGE_PATH = path.join(__dirname, "qr.png");
+
+function loadZaloWebhookSecret() {
+  if (process.env.ZALO_OA_SECRET_KEY) return process.env.ZALO_OA_SECRET_KEY.trim();
+  const mwEnvPath = path.resolve(__dirname, "..", "middleware", ".env");
+  if (fs.existsSync(mwEnvPath)) {
+    const line = fs
+      .readFileSync(mwEnvPath, "utf-8")
+      .split(/\r?\n/)
+      .find((l) => l.trim().startsWith("ZALO_OA_SECRET_KEY="));
+    if (line) return line.split("=").slice(1).join("=").trim().replace(/^["']|["']$/g, "");
+  }
+  return "";
+}
+
+const ZALO_WEBHOOK_SECRET = loadZaloWebhookSecret();
+
+function maskPhonesInText(text) {
+  return String(text || "").replace(/(?<!\d)((?:\+84|84|0)[35789][\d\s.\-]{7,10}\d)(?!\d)/g, (m) => {
+    const digits = m.replace(/\D/g, "");
+    return digits.length >= 7 ? `${digits.slice(0, 4)}***${digits.slice(-3)}` : "***";
+  });
+}
+
+function signWebhookPayload(rawBody) {
+  if (!ZALO_WEBHOOK_SECRET) return "";
+  const hex = crypto.createHmac("sha256", ZALO_WEBHOOK_SECRET).update(rawBody, "utf8").digest("hex");
+  return `sha256=${hex}`;
+}
 
 const app = express();
 app.use(express.json());
@@ -29,10 +58,15 @@ async function forwardToFastAPI({ msgId, senderId, senderName, senderAvatar, tex
   };
 
   try {
+    const rawBody = JSON.stringify(payload);
+    const headers = { "Content-Type": "application/json" };
+    const signature = signWebhookPayload(rawBody);
+    if (signature) headers["X-Webhook-Signature"] = signature;
+
     const res = await fetch(FASTAPI_WEBHOOK_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      headers,
+      body: rawBody
     });
     const data = await res.json();
     console.log(
@@ -251,7 +285,7 @@ async function startZaloClient() {
         const senderId = message.data?.uidFrom || message.threadId;
         const senderName = message.data?.dName || `Khách Zalo (${String(senderId).slice(-4)})`;
 
-        console.log(`\n💬 [ZALO BRIDGE] Nhận tin nhắn mới từ ${senderName} (${senderId}): "${content}"`);
+        console.log(`\n[ZALO BRIDGE] Nhận tin nhắn mới từ ${senderName} (${senderId}): "${maskPhonesInText(content)}"`);
 
         await forwardToFastAPI({
           msgId,

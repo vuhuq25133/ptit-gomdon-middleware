@@ -1,3 +1,4 @@
+from app.core.security import mask_phone
 from app.services.bronze_service import update_bronze_status
 from app.services.silver_service import (
     get_or_create_customer,
@@ -12,13 +13,10 @@ def handle_landing_page_order(data: dict):
     source_order_id = data["source_order_id"]
     cust_data = data["customer"]
 
-    print("\n" + "=" * 70)
-    print(f"⚙️  [WORKER LANDING PAGE] BAT DAU XU LY DON HANG")
-    print(f"   * Nguồn:          LANDING_PAGE ({source_order_id})")
-    print(f"   * Bronze ID:      #{raw_order_id}")
-    print(f"   * Khách hàng:     {cust_data['name']} - SĐT: {cust_data['phone']}")
-    print(f"   * Địa chỉ:        {cust_data['address']}, {cust_data['city']}")
-    print(f"   * Tổng tiền:      {data['total_amount']:,.0f} VND")
+    print(
+        f"[WORKER LANDING PAGE] {source_order_id} | Bronze #{raw_order_id} | "
+        f"{cust_data['name']} ({mask_phone(cust_data['phone'])}) | {data['total_amount']:,.0f} VND"
+    )
 
     # Khử trùng khách hàng theo SĐT ("Một khách - Một hồ sơ")
     customer_id = get_or_create_customer(

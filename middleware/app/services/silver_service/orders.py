@@ -59,7 +59,7 @@ def create_silver_order(
     items: list,
     total_amount: float,
     status: str = "processing",
-    note: str = None,
+    note: Optional[str] = None,
 ) -> str:
     """Chuẩn hóa và lưu trữ vào Tầng Silver (orders + order_items, idempotent theo kênh + mã nguồn)."""
     if status == "processing" and (not items or len(items) == 0):
