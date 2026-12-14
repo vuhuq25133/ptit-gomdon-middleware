@@ -3,7 +3,6 @@ import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -12,6 +11,7 @@ from app.api.internal import router as internal_router
 from app.core.catalog import PRODUCT_CATALOG
 from app.core.config import settings
 from app.core.database import check_db_health, ensure_schema_and_catalog, get_db_pool
+from app.core.openapi_builder import build_unified_openapi
 from app.core.rabbitmq_client import init_rabbitmq_topology
 from app.core.security import mask_phones_in_text
 
@@ -41,10 +41,15 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title=settings.APP_NAME,
-    description="Gateway Thu thập và Chuẩn hóa dữ liệu Đơn hàng Đa nền tảng",
+    title="Hệ thống Gom Đơn Đa Nền Tảng — Unified API Docs",
+    description="Tài liệu API hợp nhất gồm Tầng Middleware Thu thập & Điều phối (:8000) và Tầng Web Hub BFF (:4000).",
     version="2.0.0",
     lifespan=lifespan,
+    swagger_ui_parameters={
+        "withCredentials": True,
+        "docExpansion": "list",
+        "defaultModelsExpandDepth": 0,
+    },
 )
 
 # Mount thư mục static phục vụ giao diện Web Landing Page
@@ -56,54 +61,7 @@ if os.path.exists(static_dir):
 app.include_router(inbound_router)
 app.include_router(internal_router)
 
-SCHEMA_GROUPS = [
-    ("[1. Landing Page]", ("LandingPageOrderIn", "CheckoutItemIn", "InboundResponse")),
-    ("[2. Facebook]", (
-        "FacebookWebhookPayload", "FacebookEntry", "FacebookMessagingEvent",
-        "FacebookSender", "FacebookRecipient", "FacebookMessageContent", "FacebookWebhookResponse",
-    )),
-    ("[3. Zalo]", ("ZaloWebhookPayload", "ZaloWebhookResponse")),
-    ("[4. Shopee]", (
-        "ShopeeReadyOrder", "ShopeeBuyer", "ShopeeAddress", "ShopeeOrderItem", "ShopeeWebhookResponse",
-    )),
-    ("[5. TikTok]", (
-        "TikTokReadyOrder", "TikTokRecipientAddress", "TikTokLineItem", "TikTokPayment", "TikTokWebhookResponse",
-    )),
-    ("[6. VietShip Callback]", (
-        "VietShipStatusCallbackPayload", "VietShipStatusWebhookResponse",
-    )),
-    ("[Internal]", ("BatchDispatchPayload", "ResolveConflictPayload")),
-    ("[System]", ("HTTPValidationError", "ValidationError")),
-]
-
-
-def custom_openapi():
-    if app.openapi_schema:
-        return app.openapi_schema
-    schema = get_openapi(
-        title=app.title,
-        version=app.version,
-        description=app.description,
-        routes=app.routes,
-    )
-    raw_schemas = schema.get("components", {}).get("schemas", {})
-    if raw_schemas:
-        ordered = {}
-        for prefix, names in SCHEMA_GROUPS:
-            for name in names:
-                if name in raw_schemas:
-                    entry = dict(raw_schemas[name])
-                    entry["title"] = f"{prefix} {name}"
-                    ordered[name] = entry
-        for name, entry in raw_schemas.items():
-            if name not in ordered:
-                ordered[name] = entry
-        schema["components"]["schemas"] = ordered
-    app.openapi_schema = schema
-    return app.openapi_schema
-
-
-app.openapi = custom_openapi
+app.openapi = lambda: build_unified_openapi(app)
 
 
 @app.exception_handler(Exception)
@@ -121,13 +79,17 @@ async def global_exception_handler(_request: Request, exc: Exception):
     )
 
 
-@app.get("/")
+@app.get("/", include_in_schema=False)
 def index():
     """Tự động chuyển hướng về trang đặt hàng Landing Page."""
     return RedirectResponse(url="/static/landing_page.html")
 
 
-@app.get("/health")
+@app.get(
+    "/health",
+    tags=["11. Hệ thống (Health)"],
+    summary="Kiểm tra sức khỏe Middleware & kết nối PostgreSQL (SELECT 1)",
+)
 def health_check():
     """Kiểm tra sức khỏe dịch vụ bằng truy vấn SELECT 1 thực tế tới PostgreSQL."""
     db_ok, latency_ms, db_err = check_db_health()

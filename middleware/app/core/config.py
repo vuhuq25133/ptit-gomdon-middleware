@@ -85,6 +85,10 @@ class Settings:
         f"http://127.0.0.1:{APP_PORT}/inbound/vietship/status",
     )
 
+    # Tích hợp đặc tả OpenAPI từ Web Hub BFF (:4000) vào chung 1 trang Swagger UI (:8000/docs)
+    BFF_OPENAPI_URL: str = os.getenv("BFF_OPENAPI_URL", "http://127.0.0.1:4000/api/openapi.json")
+    BFF_PUBLIC_URL: str = os.getenv("BFF_PUBLIC_URL", "http://localhost:4000")
+
     # Cấu hình Gom đợt Cut-off (mặc định chỉ gom 2 kênh MXH; 3 kênh chuẩn tự đẩy thẳng)
     BATCH_CHANNELS: tuple[str, ...] = tuple(
         ch.strip().lower()
