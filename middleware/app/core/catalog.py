@@ -142,14 +142,14 @@ def _default_initial_stock(sku: str, size: str) -> int:
     """Sinh tồn kho khởi tạo ổn định (deterministic) cho 290 SKU để đồng bộ hiển thị kho"""
     seed = sum((idx + 1) * ord(ch) for idx, ch in enumerate(sku))
     if size in ("M", "L", "XL"):
-        return 12 + (seed % 29)  # 12 -> 40 cái (size phổ biến)
+        return 12 + (seed % 29)  # 12 -> 40 cái cho các size phổ biến
     # Size S / XXL có vài mẫu tồn ít để dễ quan sát cảnh báo sắp hết
     val = seed % 20
     return val if val >= 2 else 3
 
 
 def build_product_catalog() -> Dict[str, Dict[str, Any]]:
-    """Sinh đúng 290 mã SKU gốc AW Store (58 mẫu x 5 size S, M, L, XL, XXL)."""
+    """Sinh 290 mã SKU gốc AW Store (58 mẫu x 5 size S, M, L, XL, XXL)."""
     catalog: Dict[str, Dict[str, Any]] = {}
 
     for base in BASE_PRODUCTS:
@@ -183,7 +183,7 @@ def get_catalog_summary(
     sold_map: Optional[Dict[str, int]] = None,
     stock_live: bool = False,
 ) -> Dict[str, Any]:
-    """Trả về toàn bộ 290 mã SKU gốc AW Store kèm tồn kho live (K6) cho Landing Page & Web Hub."""
+    """Trả về toàn bộ 290 mã SKU gốc AW Store kèm tồn kho live cho Landing Page & Web Hub."""
     usage = sold_map or {}
     all_skus = []
     for sku, meta in PRODUCT_CATALOG.items():

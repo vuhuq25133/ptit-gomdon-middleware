@@ -141,27 +141,6 @@ def ensure_schema_and_catalog():
             """
         )
 
-        cur.execute(
-            """
-            DO $$
-            BEGIN
-                IF EXISTS (
-                    SELECT 1 FROM information_schema.columns
-                    WHERE table_name = 'orders' AND column_name = 'shoptrack_order_id'
-                ) AND NOT EXISTS (
-                    SELECT 1 FROM information_schema.columns
-                    WHERE table_name = 'orders' AND column_name = 'vietship_order_id'
-                ) THEN
-                    ALTER TABLE orders RENAME COLUMN shoptrack_order_id TO vietship_order_id;
-                END IF;
-            END $$;
-            """
-        )
-        cur.execute("UPDATE orders SET status = 'pushed_to_vietship' WHERE status = 'pushed_to_shoptrack';")
-        cur.execute("UPDATE sync_audit_logs SET action = 'push_to_vietship' WHERE action = 'push_to_shoptrack';")
-
-        cur.execute("DELETE FROM sku_mappings WHERE standard_sku LIKE 'POLO-%' OR standard_sku LIKE 'JEAN-%';")
-
         for sku in PRODUCT_CATALOG.keys():
             sku_u = sku.replace("-", "_")
             mappings = [(ch, sku, sku) for ch in all_channels]
@@ -171,7 +150,7 @@ def ensure_schema_and_catalog():
             for channel, source_sku, standard_sku in mappings:
                 cur.execute(upsert_sql, (channel, source_sku, standard_sku))
 
-        # Tầng Gold: Tạo / cập nhật 3 SQL Views thống kê (không đẻ thêm bảng)
+        # Tầng Gold: Tạo / cập nhật 3 SQL Views thống kê
         cur.execute(
             """
             CREATE OR REPLACE VIEW v_orders_by_channel AS

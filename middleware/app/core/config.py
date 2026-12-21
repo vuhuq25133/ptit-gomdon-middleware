@@ -71,7 +71,7 @@ class Settings:
     ROUTING_KEY_SHOPEE: str = "order.shopee"
     ROUTING_KEY_TIKTOK: str = "order.tiktok"
 
-    # Luồng ngược ⑦: Callback trạng thái vận chuyển từ VietShip
+    # Luồng ngược: Callback trạng thái vận chuyển từ VietShip
     ROUTING_KEY_VIETSHIP_STATUS: str = "order.vietship.status"
 
     # Đối tác vận chuyển VietShip
