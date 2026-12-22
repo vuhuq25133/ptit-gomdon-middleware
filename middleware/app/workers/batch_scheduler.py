@@ -6,7 +6,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.services.batch_dispatcher import _get_tz, dispatch_pending_batch
 
-# Khóa advisory toàn cục chống chạy trùng lịch khi mở nhiều Worker (G9)
+# Khóa advisory toàn cục chống chạy trùng lịch khi mở nhiều Worker 
 BATCH_SCHEDULER_LOCK_ID = 88002026
 
 
@@ -29,7 +29,7 @@ def resolve_due_slot(now: datetime, last_slot: Optional[str]) -> Optional[str]:
 
 
 def run_scheduled_dispatch_with_lock(slot_key: str) -> Optional[dict]:
-    """Bọc pg_try_advisory_lock đảm bảo chỉ duy nhất 1 Worker thực thi cắt đợt (G9)."""
+    """Bọc pg_try_advisory_lock đảm bảo chỉ 1 Worker thực thi cắt đợt khi chạy nhièu consumer hoặc mở nhiều Worker."""
     with get_db() as cur:
         cur.execute("SELECT pg_try_advisory_lock(%s) AS locked;", (BATCH_SCHEDULER_LOCK_ID,))
         locked = bool((cur.fetchone() or {}).get("locked"))

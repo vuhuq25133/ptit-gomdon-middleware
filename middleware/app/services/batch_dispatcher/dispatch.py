@@ -13,6 +13,7 @@ from app.services.batch_dispatcher.grouping import (
     get_next_cutoff_info,
 )
 from app.services.notification_service import enqueue_tracking_notification as _default_enqueue
+from app.services.warehouse_service import mark_fulfillments_handed_over_in_cur
 
 
 def _pkg_attr(name: str, default: Any) -> Any:
@@ -161,6 +162,7 @@ def dispatch_pending_batch(trigger: str = "manual", batch_id: Optional[str] = No
                 "UPDATE orders SET status = 'pushed_to_vietship', vietship_order_id = %s, tracking_code = %s, updated_at = NOW() WHERE id = ANY(%s);",
                 (vs_id, tracking, p["order_ids"]),
             )
+            mark_fulfillments_handed_over_in_cur(cur, p["order_ids"])
             audit_req = {"batch_id": effective_batch_id, "trigger": trigger, "parcel_key": p["parcel_key"], "consolidated_order_codes": p["order_codes"], "total_amount": p["total_amount"]}
             for oid in p["order_ids"]:
                 _insert_audit_log(cur, oid, audit_req, res_item, http_status, "success")
@@ -235,6 +237,7 @@ def express_push_order(order_code: str) -> Dict[str, Any]:
         vs_id = resp_data.get("order_id") or f"VS_{order['id']:05d}"
         tracking = resp_data.get("tracking_code") or f"VNPOST_{vs_id}"
         cur.execute("UPDATE orders SET status = 'pushed_to_vietship', vietship_order_id = %s, tracking_code = %s, updated_at = NOW() WHERE id = %s;", (vs_id, tracking, order["id"]))
+        mark_fulfillments_handed_over_in_cur(cur, [order["id"]])
 
     notify_queued = False
     if order["source_channel"] in ("facebook", "zalo") and order.get("customer_id"):

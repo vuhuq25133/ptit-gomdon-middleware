@@ -38,7 +38,7 @@ RETRY_DELAYS = [1, 2, 4]
 
 
 def _sleep_preserving_heartbeat(ch, seconds: float):
-    """Nghỉ chờ theo Exponential Backoff nhưng vẫn duy trì nhịp tim (Heartbeat) với RabbitMQ"""
+    """Nếu dùng time.sleep(), luồng bị "đơ" không gửi được tín hiệu heartbeat báo còn sống về RabbitMQ"""
     if hasattr(ch, "connection") and ch.connection and hasattr(ch.connection, "sleep"):
         try:
             ch.connection.sleep(seconds)
@@ -57,7 +57,7 @@ def process_order_message(ch, method, properties, body):
         raw_order_id = data.get("raw_order_id")
         source_order_id = data.get("source_order_id")
         source_channel = data.get("source_channel", "landing_page")
-
+        # điều phối theo kênh
         handler = CHANNEL_HANDLERS.get(source_channel)
         if handler:
             max_attempts = len(RETRY_DELAYS) + 1

@@ -89,10 +89,10 @@ class Settings:
     BFF_OPENAPI_URL: str = os.getenv("BFF_OPENAPI_URL", "http://127.0.0.1:4000/api/openapi.json")
     BFF_PUBLIC_URL: str = os.getenv("BFF_PUBLIC_URL", "http://localhost:4000")
 
-    # Cấu hình Gom đợt Cut-off (mặc định chỉ gom 2 kênh MXH; 3 kênh chuẩn tự đẩy thẳng)
+    # Cấu hình Gom đợt Cut-off (áp dụng cho 3 kênh tự chủ: Storefront batch + Facebook + Zalo; 2 sàn giữ đơn lẻ)
     BATCH_CHANNELS: tuple[str, ...] = tuple(
         ch.strip().lower()
-        for ch in os.getenv("BATCH_CHANNELS", "facebook,zalo").split(",")
+        for ch in os.getenv("BATCH_CHANNELS", "landing_page,facebook,zalo").split(",")
         if ch.strip()
     )
     BATCH_CUTOFF_TIMES: tuple[str, ...] = tuple(

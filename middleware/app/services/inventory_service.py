@@ -1,7 +1,8 @@
 import json
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from app.core.catalog import get_product_by_sku
 from app.core.database import get_db
+from app.services.promotion_service import consume_promotion_usage_in_cur
 
 STOCK_EXCLUDED_STATUSES = ("draft", "cancelled", "returned")
 
@@ -25,8 +26,68 @@ def _aggregate_requested(items: List[Dict[str, Any]]) -> Dict[str, int]:
     return requested
 
 
+def get_db_inventory_map() -> Dict[str, Dict[str, Any]]:
+    """Đọc bảng inventory_items (tồn gốc & đơn giá thực 290 SKU) từ PostgreSQL (fallback rỗng nếu DB chưa sẵn sàng)."""
+    inv_map: Dict[str, Dict[str, Any]] = {}
+    try:
+        with get_db() as cur:
+            cur.execute(
+                """
+                SELECT sku, base_stock, unit_price, low_stock_threshold, image_url, description
+                FROM inventory_items;
+                """
+            )
+            for row in cur.fetchall():
+                sku = str(row.get("sku") or "").strip().upper()
+                if sku:
+                    inv_map[sku] = {
+                        "base_stock": int(row["base_stock"]),
+                        "unit_price": float(row["unit_price"]),
+                        "low_stock_threshold": int(row.get("low_stock_threshold") or 5),
+                        "image_url": row.get("image_url") or "",
+                        "description": row.get("description") or "",
+                    }
+    except Exception:
+        return {}
+    return inv_map
+
+
+def get_authoritative_product(sku: str, cur=None) -> Optional[Dict[str, Any]]:
+    """Lấy thông tin sản phẩm chuẩn ưu tiên đơn giá và tồn kho thực từ bảng inventory_items (fallback catalog.py)."""
+    base_meta = get_product_by_sku(sku)
+    if not base_meta:
+        return None
+    norm_sku = base_meta["sku"]
+    result = dict(base_meta)
+    try:
+        if cur is not None:
+            cur.execute(
+                "SELECT base_stock, unit_price, image_url, description FROM inventory_items WHERE sku = %s LIMIT 1;",
+                (norm_sku,),
+            )
+            row = cur.fetchone()
+        else:
+            with get_db() as db_cur:
+                db_cur.execute(
+                    "SELECT base_stock, unit_price, image_url, description FROM inventory_items WHERE sku = %s LIMIT 1;",
+                    (norm_sku,),
+                )
+                row = db_cur.fetchone()
+        if row and row.get("base_stock") is not None:
+            result["stock"] = int(row["base_stock"])
+        if row and row.get("unit_price") is not None:
+            result["price"] = float(row["unit_price"])
+        if row and row.get("image_url"):
+            result["image_url"] = row["image_url"]
+        if row and row.get("description"):
+            result["description"] = row["description"]
+    except Exception:
+        pass
+    return result
+
+
 def check_stock_with_lock_in_cur(cur, items: List[Dict[str, Any]], include_pending_bronze: bool = True) -> None:
-    """Khóa advisory theo SKU tăng dần (chống deadlock) và kiểm tra tồn kho khả dụng."""
+    """Khóa advisory theo SKU tăng dần (chống deadlock) và kiểm tra tồn kho khả dụng từ bảng inventory_items."""
     requested = _aggregate_requested(items)
     if not requested:
         return
@@ -34,6 +95,19 @@ def check_stock_with_lock_in_cur(cur, items: List[Dict[str, Any]], include_pendi
     sorted_skus = sorted(requested.keys())
     for sku in sorted_skus:
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s));", (sku,))
+
+    # Ưu tiên tồn kho gốc từ bảng inventory_items trong PostgreSQL (fallback catalog.py cho mock unit test)
+    db_stock_map: Dict[str, int] = {}
+    try:
+        cur.execute(
+            "SELECT sku, base_stock FROM inventory_items WHERE sku = ANY(%s);",
+            (sorted_skus,),
+        )
+        for row in cur.fetchall():
+            if row and row.get("sku") and row.get("base_stock") is not None:
+                db_stock_map[str(row["sku"]).strip().upper()] = int(row["base_stock"])
+    except Exception:
+        db_stock_map = {}
 
     cur.execute(
         """
@@ -67,7 +141,10 @@ def check_stock_with_lock_in_cur(cur, items: List[Dict[str, Any]], include_pendi
     shortages: List[Dict[str, Any]] = []
     for sku in sorted_skus:
         meta = get_product_by_sku(sku)
-        initial_stock = int(meta.get("stock", 20)) if meta else 20
+        if sku in db_stock_map:
+            initial_stock = db_stock_map[sku]
+        else:
+            initial_stock = int(meta.get("stock", 20)) if meta else 20
         available = max(0, initial_stock - sold_map.get(sku, 0) - pending_map.get(sku, 0))
         if requested[sku] > available:
             shortages.append({
@@ -124,10 +201,13 @@ def save_landing_order_with_stock_guard(
     source_order_id: str,
     raw_payload: Dict[str, Any],
     validated_items: List[Dict[str, Any]],
+    voucher_code: Optional[str] = None,
 ) -> int:
-    """Kiểm tra tồn kho có khóa SKU và ghi Bronze nguyên tử trong 1 transaction."""
+    """Kiểm tra tồn kho có khóa SKU, tăng nguyên tử lượt dùng voucher (nếu có) và ghi Bronze trong 1 transaction."""
     with get_db() as cur:
         check_stock_with_lock_in_cur(cur, validated_items, include_pending_bronze=True)
+        if voucher_code:
+            consume_promotion_usage_in_cur(cur, voucher_code)
         cur.execute(
             """
             INSERT INTO raw_orders (source_channel, source_order_id, raw_payload, process_status)

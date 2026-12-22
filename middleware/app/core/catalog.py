@@ -1,8 +1,25 @@
+import json
+from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 SIZES = ["S", "M", "L", "XL", "XXL"]
 
-# 58 Mẫu áo gốc bóc tách từ 15 ảnh chụp store.alanwalker.com
+_MEDIA_PATH = Path(__file__).resolve().parent / "product_media.json"
+PRODUCT_MEDIA_BY_CODE: Dict[str, Dict[str, Any]] = {}
+if _MEDIA_PATH.exists():
+    try:
+        PRODUCT_MEDIA_BY_CODE = json.loads(_MEDIA_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        PRODUCT_MEDIA_BY_CODE = {}
+
+DEFAULT_DESC_BY_CATEGORY = {
+    "shirt": "Áo thun AW Store chính hãng chất liệu cotton mềm thoáng, phom unisex hiện đại phù hợp mặc hằng ngày.",
+    "hoodie": "Áo Hoodie AW Store chất nỉ bông dày dặn, giữ form chuẩn cùng họa tiết World of Walker đặc trưng.",
+    "longsleeve": "Áo dài tay AW Store chất liệu cotton co giãn nhẹ, in sắc nét phong cách tối giản.",
+    "jacket": "Áo khoác AW Store cao cấp chống gió nhẹ, hoàn thiện tỉ mỉ theo phong cách sân khấu Alan Walker.",
+}
+
+# 58 Mẫu quần áo
 BASE_PRODUCTS: List[Dict[str, Any]] = [
     # NHÓM SHIRT (T-Shirts & Jerseys - 28 mẫu)
     {"code": "AW-SHIRT-WUTJ", "name": "Walkers United Team Jersey", "category": "shirt", "price": 636000.0,
@@ -148,6 +165,17 @@ def _default_initial_stock(sku: str, size: str) -> int:
     return val if val >= 2 else 3
 
 
+def _enrich_base_products() -> None:
+    for base in BASE_PRODUCTS:
+        media = PRODUCT_MEDIA_BY_CODE.get(base["code"], {})
+        base["image_url"] = media.get("image_url") or f"/static/assets/products/{base['code']}.jpg"
+        base["gallery_urls"] = list(media.get("gallery_urls") or [])
+        base["description"] = media.get("description") or DEFAULT_DESC_BY_CATEGORY.get(base["category"], "")
+
+
+_enrich_base_products()
+
+
 def build_product_catalog() -> Dict[str, Dict[str, Any]]:
     """Sinh 290 mã SKU gốc AW Store (58 mẫu x 5 size S, M, L, XL, XXL)."""
     catalog: Dict[str, Dict[str, Any]] = {}
@@ -164,6 +192,9 @@ def build_product_catalog() -> Dict[str, Dict[str, Any]]:
                 "type": base["category"],
                 "size": size,
                 "stock": _default_initial_stock(sku, size),
+                "image_url": base.get("image_url", ""),
+                "gallery_urls": list(base.get("gallery_urls") or []),
+                "description": base.get("description", ""),
             }
 
     return catalog
@@ -182,28 +213,65 @@ def get_product_by_sku(sku: str) -> Optional[Dict[str, Any]]:
 def get_catalog_summary(
     sold_map: Optional[Dict[str, int]] = None,
     stock_live: bool = False,
+    db_inventory_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Trả về toàn bộ 290 mã SKU gốc AW Store kèm tồn kho live cho Landing Page & Web Hub."""
+    """Trả về toàn bộ 290 mã SKU gốc AW Store kèm tồn kho live (ưu tiên từ bảng inventory_items) cho Storefront & Web Hub."""
     usage = sold_map or {}
+    db_inv = db_inventory_map or {}
     all_skus = []
+    size_summary_by_base: Dict[str, Dict[str, Any]] = {}
+
     for sku, meta in PRODUCT_CATALOG.items():
-        initial_stock = int(meta.get("stock", 20))
+        inv_row = db_inv.get(sku)
+        initial_stock = int(inv_row["base_stock"]) if (inv_row and inv_row.get("base_stock") is not None) else int(meta.get("stock", 20))
+        unit_price = float(inv_row["unit_price"]) if (inv_row and inv_row.get("unit_price") is not None) else float(meta["price"])
+        low_thresh = int(inv_row.get("low_stock_threshold", 5)) if inv_row else 5
         sold_qty = max(0, usage.get(sku, 0))
         available_stock = max(0, initial_stock - sold_qty)
-        all_skus.append(
+        base_code = meta.get("base_code", "")
+
+        sku_item = {
+            "sku": sku,
+            "base_code": base_code,
+            "name": meta["name"],
+            "base_name": meta.get("base_name", meta["name"]),
+            "price": unit_price,
+            "category": meta.get("type", ""),
+            "size": meta.get("size", ""),
+            "stock": initial_stock,
+            "initial_stock": initial_stock,
+            "sold_qty": sold_qty,
+            "available_stock": available_stock,
+            "low_stock_threshold": low_thresh,
+            "image_url": (inv_row.get("image_url") if inv_row else None) or meta.get("image_url", ""),
+            "gallery_urls": list(meta.get("gallery_urls") or []),
+            "description": (inv_row.get("description") if inv_row else None) or meta.get("description", ""),
+        }
+        all_skus.append(sku_item)
+        size_summary_by_base.setdefault(base_code, {"total_available": 0, "min_price": unit_price, "sizes": {}})
+        size_summary_by_base[base_code]["total_available"] += available_stock
+        size_summary_by_base[base_code]["min_price"] = min(size_summary_by_base[base_code]["min_price"], unit_price)
+        size_summary_by_base[base_code]["sizes"][meta.get("size", "")] = {
+            "sku": sku,
+            "price": unit_price,
+            "initial_stock": initial_stock,
+            "sold_qty": sold_qty,
+            "available_stock": available_stock,
+            "low_stock_threshold": low_thresh,
+        }
+
+    enriched_bases = []
+    for base in BASE_PRODUCTS:
+        agg = size_summary_by_base.get(base["code"], {"total_available": 0, "min_price": float(base["price"]), "sizes": {}})
+        enriched_bases.append(
             {
-                "sku": sku,
-                "name": meta["name"],
-                "base_name": meta.get("base_name", meta["name"]),
-                "price": float(meta["price"]),
-                "category": meta.get("type", ""),
-                "size": meta.get("size", ""),
-                "stock": initial_stock,
-                "initial_stock": initial_stock,
-                "sold_qty": sold_qty,
-                "available_stock": available_stock,
+                **base,
+                "price": float(agg["min_price"]),
+                "total_available": int(agg["total_available"]),
+                "sizes": agg["sizes"],
             }
         )
+
     return {
         "sizes": SIZES,
         "categories": [
@@ -212,9 +280,9 @@ def get_catalog_summary(
             {"id": "longsleeve", "label": "Longsleeves - Áo Dài Tay (4 mẫu)"},
             {"id": "jacket", "label": "Jackets - Áo Khoác (3 mẫu)"},
         ],
-        "base_products": BASE_PRODUCTS,
+        "base_products": enriched_bases,
         "skus": all_skus,
-        "total_base_products": len(BASE_PRODUCTS),
+        "total_base_products": len(enriched_bases),
         "total_skus": len(all_skus),
         "stock_live": stock_live,
     }

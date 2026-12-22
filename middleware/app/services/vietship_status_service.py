@@ -7,6 +7,7 @@ from app.services.notification_service import (
     build_status_update_message,
     enqueue_tracking_notification,
 )
+from app.services.warehouse_service import record_stock_movements_in_cur
 
 # Máy trạng thái chỉ chuyển tiến (R3): pushed_to_vietship -> packed -> shipping -> delivered | returned
 VIETSHIP_STATUS_RANK: Dict[str, int] = {
@@ -143,6 +144,24 @@ def apply_vietship_status_callback(data: Dict[str, Any]) -> Dict[str, Any]:
                     ),
                 ),
             )
+            if target_status == "returned":
+                try:
+                    cur.execute(
+                        "SELECT sku, quantity FROM order_items WHERE order_id = %s;",
+                        (ord_row["id"],),
+                    )
+                    ret_items = [dict(r) for r in cur.fetchall()]
+                    if ret_items:
+                        record_stock_movements_in_cur(
+                            cur,
+                            ret_items,
+                            movement_type="return_restore",
+                            order_code=str(ord_row["order_code"]),
+                            actor="vietship_callback",
+                            note=note or f"Hoàn tồn kho do VietShip hoàn hàng ({tracking_code})",
+                        )
+                except Exception:
+                    pass
             updated_orders.append({**ord_row, "previous_status": old_status, "status": target_status})
 
         bronze_note = None

@@ -41,7 +41,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Hệ thống Gom Đơn Đa Nền Tảng — Unified API Docs",
+    title="Hệ thống Gom Đơn Đa Nền Tảng - Unified API Docs",
     description="Tài liệu API hợp nhất gồm Tầng Middleware Thu thập & Điều phối (:8000) và Tầng Web Hub BFF (:4000).",
     version="2.0.0",
     lifespan=lifespan,
@@ -80,9 +80,11 @@ async def global_exception_handler(_request: Request, exc: Exception):
 
 
 @app.get("/", include_in_schema=False)
-def index():
-    """Tự động chuyển hướng về trang đặt hàng Landing Page."""
-    return RedirectResponse(url="/static/landing_page.html")
+def index(request: Request):
+    """Tự động chuyển hướng về AW Storefront, giữ nguyên query params (hỗ trợ link theo dõi 1 chạm ?track=...)."""
+    qs = request.url.query
+    target = f"/static/landing_page.html?{qs}" if qs else "/static/landing_page.html"
+    return RedirectResponse(url=target)
 
 
 @app.get(

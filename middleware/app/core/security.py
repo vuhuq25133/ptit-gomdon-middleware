@@ -130,3 +130,27 @@ def enforce_landing_rate_limit(request: Request) -> None:
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Bạn gửi quá nhiều yêu cầu đặt hàng trong thời gian ngắn. Vui lòng thử lại sau ít phút.",
         )
+
+
+def _track_secret() -> str:
+    return (
+        settings.INTERNAL_API_KEY
+        or settings.VIETSHIP_WEBHOOK_SECRET
+        or "gomdon-track-hmac-secret-2026"
+    )
+
+
+def compute_order_track_token(order_code: str, phone: str) -> str:
+    """Sinh token HMAC-SHA256 rút gọn (16 hex) từ mã đơn + SĐT để tạo link theo dõi 1 chạm chống lộ PII."""
+    code_norm = (order_code or "").strip().upper()
+    phone_norm = re.sub(r"\D", "", phone or "")
+    msg = f"{code_norm}|{phone_norm}".encode("utf-8")
+    return hmac.new(_track_secret().encode("utf-8"), msg, hashlib.sha256).hexdigest()[:16]
+
+
+def verify_order_track_token(order_code: str, phone: str, token: str | None) -> bool:
+    """Kiểm tra token link theo dõi đơn theo thời gian hằng (constant-time)."""
+    if not token or not order_code or not phone:
+        return False
+    expected = compute_order_track_token(order_code, phone)
+    return hmac.compare_digest(token.strip().lower(), expected.lower())

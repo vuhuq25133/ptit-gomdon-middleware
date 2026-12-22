@@ -4,6 +4,10 @@ from typing import Any, Dict, List, Optional
 
 from app.core.catalog import get_product_by_sku
 from app.services.silver_service.phone_sku import _get_db, resolve_standard_sku
+from app.services.warehouse_service import (
+    ensure_fulfillment_in_cur,
+    record_stock_movements_in_cur,
+)
 
 
 def _prepare_order_item(item: dict, source_channel: str, source_order_id: str, status: str, cur) -> tuple:
@@ -32,10 +36,21 @@ def _prepare_order_item(item: dict, source_channel: str, source_order_id: str, s
         raise ValueError(f"INVALID_QUANTITY: Số lượng sản phẩm '{std_sku}' phải lớn hơn 0 (nhận: {qty})")
 
     raw_price = float(item.get("price") or item.get("unit_price") or 0.0)
-    if catalog_meta and (raw_price <= 0 or source_channel == "landing_page"):
-        final_price = float(catalog_meta["price"])
+    db_unit_price: Optional[float] = None
+    if catalog_meta:
+        try:
+            cur.execute("SELECT unit_price FROM inventory_items WHERE sku = %s LIMIT 1;", (std_sku,))
+            inv_row = cur.fetchone()
+            if inv_row and inv_row.get("unit_price") is not None:
+                db_unit_price = float(inv_row["unit_price"])
+        except Exception:
+            db_unit_price = None
+
+    own_channels = ("landing_page", "facebook", "zalo")
+    if catalog_meta and (raw_price <= 0 or source_channel in own_channels):
+        final_price = db_unit_price if db_unit_price is not None else float(catalog_meta["price"])
     else:
-        final_price = raw_price if raw_price > 0 else (float(catalog_meta["price"]) if catalog_meta else 0.0)
+        final_price = raw_price if raw_price > 0 else (db_unit_price if db_unit_price is not None else (float(catalog_meta["price"]) if catalog_meta else 0.0))
 
     return std_sku, final_name, qty, final_price
 
@@ -60,12 +75,17 @@ def create_silver_order(
     total_amount: float,
     status: str = "processing",
     note: Optional[str] = None,
+    subtotal_amount: Optional[float] = None,
+    discount_amount: float = 0.0,
+    promotion_code: Optional[str] = None,
 ) -> str:
-    """Chuẩn hóa và lưu trữ vào Tầng Silver (orders + order_items, idempotent theo kênh + mã nguồn)."""
+    """Chuẩn hóa và lưu trữ vào Tầng Silver (orders + order_items + phiếu kho 5 kênh, idempotent theo kênh + mã nguồn)."""
     if status == "processing" and (not items or len(items) == 0):
         raise ValueError(f"EMPTY_ORDER_ITEMS: Đơn hàng {source_channel}:{source_order_id} không có sản phẩm nào")
 
     order_code = f"ORD_{datetime.now().strftime('%Y%m%d')}_{uuid.uuid4().hex[:6].upper()}"
+    safe_discount = max(0.0, float(discount_amount or 0.0))
+    safe_promo_code = (promotion_code or "").strip().upper()[:50] or None
 
     with _get_db() as cur:
         cur.execute(
@@ -73,14 +93,16 @@ def create_silver_order(
             INSERT INTO orders (
                 order_code, source_channel, source_order_id, customer_id,
                 shipping_name, shipping_phone, shipping_address, shipping_city,
+                subtotal_amount, discount_amount, promotion_code,
                 total_amount, status, raw_order_id, note
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (source_channel, source_order_id) DO NOTHING
             RETURNING id, order_code;
             """,
             (
                 order_code, source_channel, source_order_id, customer_id,
                 shipping_name, shipping_phone, shipping_address, shipping_city,
+                subtotal_amount, safe_discount, safe_promo_code,
                 total_amount, status, raw_order_id, note,
             ),
         )
@@ -91,15 +113,41 @@ def create_silver_order(
             return existing_order["order_code"] if existing_order else order_code
 
         order_id = order_row["id"]
+        inserted_items: List[Dict[str, Any]] = []
         for item in items:
             std_sku, final_name, qty, final_price = _prepare_order_item(item, source_channel, source_order_id, status, cur)
             cur.execute(
                 "INSERT INTO order_items (order_id, sku, product_name, quantity, price) VALUES (%s, %s, %s, %s, %s);",
                 (order_id, std_sku, final_name, qty, final_price),
             )
+            inserted_items.append({"sku": std_sku, "quantity": qty})
 
-        computed_total = _recalculate_order_total(cur, order_id, fallback_total=float(total_amount or 0.0))
-        cur.execute("UPDATE orders SET total_amount = %s WHERE id = %s;", (computed_total, order_id))
+        computed_subtotal = _recalculate_order_total(cur, order_id, fallback_total=float(subtotal_amount or total_amount or 0.0))
+        clamped_discount = min(safe_discount, computed_subtotal)
+        computed_total = max(0.0, computed_subtotal - clamped_discount)
+        cur.execute(
+            """
+            UPDATE orders
+            SET subtotal_amount = %s,
+                discount_amount = %s,
+                promotion_code = %s,
+                total_amount = %s
+            WHERE id = %s;
+            """,
+            (computed_subtotal, clamped_discount, safe_promo_code, computed_total, order_id),
+        )
+
+        # Mọi đơn đủ điều kiện xuất bán (processing) trên cả 5 kênh đều sinh phiếu kho & ghi sổ cái giữ tồn
+        if status == "processing":
+            ensure_fulfillment_in_cur(cur, order_id, status="pending_pick")
+            record_stock_movements_in_cur(
+                cur,
+                inserted_items,
+                movement_type="sale",
+                order_code=order_code,
+                actor=source_channel,
+                note=f"Giữ tồn kho cho đơn {order_code} ({source_channel})",
+            )
 
     return order_code
 

@@ -4,6 +4,7 @@ import urllib.error
 from typing import Dict, Any
 from app.core.config import settings
 from app.core.database import get_db
+from app.services.warehouse_service import mark_fulfillments_handed_over_in_cur
 
 
 def push_order_to_vietship(order_code: str) -> Dict[str, Any]:
@@ -137,6 +138,7 @@ def push_order_to_vietship(order_code: str) -> Dict[str, Any]:
                 """,
                 (vs_order_id, tracking_code, order["id"])
             )
+            mark_fulfillments_handed_over_in_cur(cur, [order["id"]])
             print(
                 f"   🚚 [VIETSHIP SYNC OK] Đơn {order_code} -> VietShip ID: {vs_order_id} | Vận đơn: {tracking_code}"
             )
