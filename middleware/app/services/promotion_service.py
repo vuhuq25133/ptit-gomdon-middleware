@@ -10,7 +10,7 @@ class PromotionError(Exception):
 
 DEFAULT_AUTO_BULK_FALLBACK: List[Dict[str, Any]] = [
     {
-        "code": "AUTO_BULK_4",
+        "code": "BULK2",
         "name": "Mua từ 4 sản phẩm giảm 18%",
         "description": "Tự động giảm 18% (tối đa 400.000đ) khi đặt từ 4 sản phẩm trở lên.",
         "promo_type": "bulk_tier",
@@ -24,7 +24,7 @@ DEFAULT_AUTO_BULK_FALLBACK: List[Dict[str, Any]] = [
         "is_active": True,
     },
     {
-        "code": "AUTO_BULK_2",
+        "code": "BULK1",
         "name": "Mua từ 2 sản phẩm giảm 10%",
         "description": "Tự động giảm 10% (tối đa 150.000đ) khi đặt từ 2 sản phẩm trở lên.",
         "promo_type": "bulk_tier",

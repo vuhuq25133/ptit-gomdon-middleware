@@ -117,7 +117,7 @@ def ensure_schema_and_catalog():
     """
     default_promos = [
         (
-            "AUTO_BULK_2",
+            "BULK1",
             "Mua từ 2 sản phẩm giảm 10%",
             "Tự động giảm 10% (tối đa 150.000đ) khi đặt từ 2 sản phẩm trở lên.",
             "bulk_tier",
@@ -129,7 +129,7 @@ def ensure_schema_and_catalog():
             True,
         ),
         (
-            "AUTO_BULK_4",
+            "BULK2",
             "Mua từ 4 sản phẩm giảm 18%",
             "Tự động giảm 18% (tối đa 400.000đ) khi đặt từ 4 sản phẩm trở lên.",
             "bulk_tier",
@@ -141,7 +141,7 @@ def ensure_schema_and_catalog():
             True,
         ),
         (
-            "AW50K",
+            "AW50",
             "Giảm ngay 50.000đ",
             "Giảm trực tiếp 50.000đ cho đơn hàng từ 400.000đ trở lên.",
             "fixed",
@@ -153,8 +153,8 @@ def ensure_schema_and_catalog():
             False,
         ),
         (
-            "PTIT15",
-            "Ưu đãi PTIT giảm 15%",
+            "XMAS15",
+            "Ưu đãi Giáng sinh giảm 15%",
             "Giảm 15% (tối đa 200.000đ) cho đơn hàng từ 300.000đ trở lên.",
             "percent",
             15.0,
@@ -382,7 +382,6 @@ def ensure_schema_and_catalog():
             GROUP BY action;
             """
         )
-        cur.execute("DROP VIEW IF EXISTS v_periodic_revenue_daily;")
         cur.execute("DROP VIEW IF EXISTS v_periodic_revenue;")
         cur.execute(
             """
