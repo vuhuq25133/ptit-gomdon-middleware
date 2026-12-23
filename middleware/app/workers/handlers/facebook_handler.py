@@ -190,7 +190,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
                     shipping_city=final_city,
                     items=None if used_fallback else silver_items,
                     total_amount=total_amount,
-                    note=conflict_note or f"Đơn nháp {channel_title} cập nhật từ hội thoại",
+                    note=conflict_note,
                 )
                 ctx["order_id"] = existing_draft["id"]
                 ctx["order_code"] = order_code
@@ -207,7 +207,7 @@ def process_social_chat_message(data: dict, default_channel: str = "facebook"):
                     items=silver_items,
                     total_amount=total_amount,
                     status="draft",
-                    note=conflict_note or f"Đơn nháp {channel_title} sinh tự động từ hội thoại",
+                    note=conflict_note,
                 )
                 created = get_existing_draft_order(customer_id, channel=channel)
                 ctx["order_id"] = created["id"] if created else None

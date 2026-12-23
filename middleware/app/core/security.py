@@ -134,7 +134,8 @@ def enforce_landing_rate_limit(request: Request) -> None:
 
 def _track_secret() -> str:
     return (
-        settings.INTERNAL_API_KEY
+        settings.ORDER_TRACK_SECRET
+        or settings.INTERNAL_API_KEY
         or settings.VIETSHIP_WEBHOOK_SECRET
         or "gomdon-track-hmac-secret-2026"
     )

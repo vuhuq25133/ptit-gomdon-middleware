@@ -73,34 +73,9 @@ def db_transaction(advisory_lock_key: Optional[str] = None):
 
 @contextmanager
 def get_db():
-    """Mượn 1 kết nối từ Pool (hoặc tái sử dụng cursor của db_transaction đang mở trên cùng luồng)."""
-    existing = _active_tx_cur.get()
-    if existing is not None:
-        yield existing
-        return
-
-    db_pool = get_db_pool()
-    conn = db_pool.getconn()
-    # Nếu kết nối trong pool bị đứt bất thường thì hủy và lấy kết nối mới
-    if conn.closed != 0:
-        db_pool.putconn(conn, close=True)
-        conn = db_pool.getconn()
-
-    conn.autocommit = False
-    cur = None
-    try:
-        cur = conn.cursor(cursor_factory=RealDictCursor)
+    """Mượn 1 kết nối từ Pool (tái sử dụng chung logic transaction và cursor nếu đang lồng trong db_transaction)."""
+    with db_transaction(advisory_lock_key=None) as cur:
         yield cur
-        conn.commit()
-    except Exception:
-        if conn.closed == 0:
-            conn.rollback()
-        raise
-    finally:
-        if cur is not None and not cur.closed:
-            cur.close()
-        # Trả kết nối về pool để tái sử dụng
-        db_pool.putconn(conn, close=(conn.closed != 0))
 
 
 def check_db_health() -> tuple[bool, float, Optional[str]]:

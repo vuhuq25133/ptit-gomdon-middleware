@@ -1,9 +1,11 @@
 from typing import Any, Dict, Iterable, List, Optional
 
-DEFAULT_WAREHOUSE_CODE = "WH-HN-01"
-DEFAULT_WAREHOUSE_NAME = "Kho Trung tâm Hà Nội (WH-HN-01)"
-DEFAULT_WAREHOUSE_ADDRESS = "Tầng 1, Cụm Kho Vận Cầu Giấy, Quận Cầu Giấy, Hà Nội"
-DEFAULT_WAREHOUSE_PHONE = "024 3888 2026"
+from app.core.config import settings
+
+DEFAULT_WAREHOUSE_CODE = settings.WAREHOUSE_CODE
+DEFAULT_WAREHOUSE_NAME = settings.WAREHOUSE_NAME
+DEFAULT_WAREHOUSE_ADDRESS = settings.WAREHOUSE_ADDRESS
+DEFAULT_WAREHOUSE_PHONE = settings.WAREHOUSE_PHONE
 
 
 def ensure_fulfillment_in_cur(

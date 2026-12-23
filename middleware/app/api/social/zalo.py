@@ -7,7 +7,7 @@ from app.core.security import make_webhook_signature_verifier, mask_phones_in_te
 from app.services.bronze_service import save_to_bronze
 from app.schemas.zalo import ZaloWebhookPayload, ZaloWebhookResponse
 
-router = APIRouter(prefix="/zalo", tags=["Zalo Webhook (zca-js / Zalo OA)"])
+router = APIRouter(prefix="/zalo", tags=["3. Zalo"])
 verify_zalo_signature = make_webhook_signature_verifier("ZALO_OA_SECRET_KEY", "Zalo")
 
 

@@ -1,10 +1,10 @@
 from fastapi import APIRouter
 
 from app.api.landing_page import router as landing_page_router
-from app.api.facebook import router as facebook_router
-from app.api.zalo import router as zalo_router
-from app.api.shopee import router as shopee_router
-from app.api.tiktok import router as tiktok_router
+from app.api.social.facebook import router as facebook_router
+from app.api.social.zalo import router as zalo_router
+from app.api.marketplace.shopee import router as shopee_router
+from app.api.marketplace.tiktok import router as tiktok_router
 from app.api.vietship import router as vietship_router
 
 # Router tổng /inbound

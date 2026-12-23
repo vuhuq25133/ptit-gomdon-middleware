@@ -5,7 +5,7 @@ from app.core.database import get_db
 
 
 class PromotionError(Exception):
-    """Ném ra khi mã khuyến mãi không tồn tại, hết hạn, hết lượt hoặc không đủ điều kiện áp dụng."""
+    """Mã khuyến mãi không tồn tại, hết hạn, hết lượt hoặc không đủ điều kiện áp dụng."""
 
 
 DEFAULT_AUTO_BULK_FALLBACK: List[Dict[str, Any]] = [

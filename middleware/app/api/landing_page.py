@@ -1,5 +1,6 @@
 import time
 import uuid
+from collections.abc import Mapping, Sequence
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -30,7 +31,7 @@ from app.services.promotion_service import (
     list_active_promotions,
 )
 
-router = APIRouter(prefix="/landing-page", tags=["Landing Page Ingestion"])
+router = APIRouter(prefix="/landing-page", tags=["1. Landing Page"])
 
 
 def _validate_and_merge_items(raw_items: list[tuple[str, int]]) -> list[dict[str, Any]]:
@@ -170,6 +171,82 @@ def preview_landing_pricing(payload: PricingPreviewIn):
     return {"success": True, "items": validated_items, **pricing}
 
 
+def _build_track_order_payload(
+    *,
+    order_code: str,
+    source_order_id: Optional[str],
+    source_channel: str,
+    order_status: str,
+    warehouse_status: Optional[str],
+    warehouse_code: Optional[str],
+    tracking_code: Optional[str],
+    vietship_order_id: Optional[str],
+    customer_name: str,
+    phone: str,
+    address: Optional[str],
+    city: Optional[str],
+    raw_items: Sequence[Mapping[str, Any]],
+    subtotal_raw: Any,
+    discount_raw: Any,
+    total_raw: Any,
+    promotion_code: Optional[str],
+    note: Optional[str],
+    created_at: Any,
+    updated_at: Any,
+) -> dict[str, Any]:
+    """Chuẩn hóa JSON trả về cho API tra cứu đơn hàng (dùng chung cho nhánh Silver và fallback Bronze)."""
+    items_out: list[dict[str, Any]] = []
+    for it in raw_items:
+        sku_str = str(it.get("sku") or "")
+        meta = get_product_by_sku(sku_str)
+        items_out.append(
+            {
+                "sku": sku_str,
+                "product_name": str(it.get("product_name") or it.get("name") or ""),
+                "quantity": int(it.get("quantity") or 1),
+                "price": float(it.get("price") or it.get("unit_price") or 0),
+                "size": meta["size"] if meta else "",
+                "image_url": meta.get("image_url", "") if meta else "",
+            }
+        )
+
+    calc_subtotal = float(sum(float(i["price"]) * int(i["quantity"]) for i in items_out))
+    subtotal = float(subtotal_raw) if subtotal_raw is not None else calc_subtotal
+    discount = float(discount_raw or 0.0)
+    total = float(total_raw) if total_raw is not None else max(0.0, subtotal - discount)
+    wh_status = warehouse_status or "pending_pick"
+    share_token = compute_order_track_token(order_code, phone)
+
+    return {
+        "success": True,
+        "order": {
+            "order_code": order_code,
+            "source_order_id": source_order_id,
+            "source_channel": source_channel,
+            "status": order_status,
+            "warehouse_status": wh_status,
+            "warehouse_code": warehouse_code or settings.WAREHOUSE_CODE,
+            "tracking_code": tracking_code,
+            "vietship_order_id": vietship_order_id,
+            "customer_name": customer_name,
+            "phone_masked": mask_phone(phone),
+            "address_masked": _mask_address(address, city),
+            "shipping_city": city,
+            "subtotal_amount": subtotal,
+            "discount_amount": discount,
+            "promotion_code": promotion_code,
+            "total_amount": total,
+            "note": note,
+            "created_at": created_at.isoformat() if hasattr(created_at, "isoformat") else created_at,
+            "updated_at": updated_at.isoformat() if hasattr(updated_at, "isoformat") else updated_at,
+            "items": items_out,
+            "timeline": _build_6step_timeline(order_status, wh_status),
+            "track_token": share_token,
+            "track_url": f"/?track={order_code}&token={share_token}",
+        },
+    }
+
+
 @router.get(
     "/track",
     summary="Tra cứu tiến độ 6 bước của đơn hàng (bắt buộc khớp Mã đơn + SĐT hoặc token HMAC 1 chạm chống lộ PII)",
@@ -219,12 +296,13 @@ def track_landing_order(
         if ord_row:
             order_phone = extract_phone(ord_row["shipping_phone"]) or ord_row["shipping_phone"]
             matched_phone = bool(phone_clean and order_phone == phone_clean)
-            matched_token = False
-            if token_clean:
-                for candidate_code in (ord_row["order_code"], ord_row.get("source_order_id"), ord_row.get("tracking_code")):
-                    if candidate_code and verify_order_track_token(candidate_code, order_phone, token_clean):
-                        matched_token = True
-                        break
+            matched_token = bool(
+                token_clean
+                and any(
+                    candidate_code and verify_order_track_token(candidate_code, order_phone, token_clean)
+                    for candidate_code in (ord_row["order_code"], ord_row.get("source_order_id"), ord_row.get("tracking_code"))
+                )
+            )
             if not matched_phone and not matched_token:
                 raise not_found_err
 
@@ -232,56 +310,28 @@ def track_landing_order(
                 "SELECT sku, product_name, quantity, price FROM order_items WHERE order_id = %s ORDER BY id ASC;",
                 (ord_row["id"],),
             )
-            items: list[dict[str, Any]] = []
-            for it in cur.fetchall():
-                meta = get_product_by_sku(it["sku"])
-                items.append(
-                    {
-                        "sku": it["sku"],
-                        "product_name": it["product_name"],
-                        "quantity": int(it["quantity"]),
-                        "price": float(it["price"]),
-                        "size": meta["size"] if meta else "",
-                        "image_url": meta.get("image_url", "") if meta else "",
-                    }
-                )
-
-            subtotal = float(ord_row["subtotal_amount"]) if ord_row.get("subtotal_amount") is not None else float(
-                sum(float(i["price"]) * int(i["quantity"]) for i in items)
+            return _build_track_order_payload(
+                order_code=ord_row["order_code"],
+                source_order_id=ord_row.get("source_order_id"),
+                source_channel=ord_row["source_channel"],
+                order_status=ord_row["status"],
+                warehouse_status=ord_row.get("warehouse_status"),
+                warehouse_code=ord_row.get("warehouse_code"),
+                tracking_code=ord_row.get("tracking_code"),
+                vietship_order_id=ord_row.get("vietship_order_id"),
+                customer_name=ord_row["shipping_name"],
+                phone=order_phone,
+                address=ord_row.get("shipping_address"),
+                city=ord_row.get("shipping_city"),
+                raw_items=list(cur.fetchall()),
+                subtotal_raw=ord_row.get("subtotal_amount"),
+                discount_raw=ord_row.get("discount_amount"),
+                total_raw=ord_row.get("total_amount"),
+                promotion_code=ord_row.get("promotion_code"),
+                note=ord_row.get("note"),
+                created_at=ord_row.get("created_at"),
+                updated_at=ord_row.get("updated_at"),
             )
-            discount = float(ord_row.get("discount_amount") or 0.0)
-            total = float(ord_row["total_amount"])
-            display_code = ord_row["order_code"]
-            share_token = compute_order_track_token(display_code, order_phone)
-
-            return {
-                "success": True,
-                "order": {
-                    "order_code": display_code,
-                    "source_order_id": ord_row.get("source_order_id"),
-                    "source_channel": ord_row["source_channel"],
-                    "status": ord_row["status"],
-                    "warehouse_status": ord_row.get("warehouse_status") or "pending_pick",
-                    "warehouse_code": ord_row.get("warehouse_code") or "WH-HN-01",
-                    "tracking_code": ord_row.get("tracking_code"),
-                    "vietship_order_id": ord_row.get("vietship_order_id"),
-                    "customer_name": ord_row["shipping_name"],
-                    "phone_masked": mask_phone(order_phone),
-                    "address_masked": _mask_address(ord_row.get("shipping_address"), ord_row.get("shipping_city")),
-                    "shipping_city": ord_row.get("shipping_city"),
-                    "subtotal_amount": subtotal,
-                    "discount_amount": discount,
-                    "promotion_code": ord_row.get("promotion_code"),
-                    "total_amount": total,
-                    "note": ord_row.get("note"),
-                    "created_at": ord_row["created_at"].isoformat() if ord_row.get("created_at") else None,
-                    "updated_at": ord_row["updated_at"].isoformat() if ord_row.get("updated_at") else None,
-                    "items": items,
-                    "timeline": _build_6step_timeline(ord_row["status"], ord_row.get("warehouse_status")),
-                    "track_token": share_token,
-                    "track_url": f"/?track={display_code}&token={share_token}",
-                },
-            }
 
         # Fallback: Đơn vừa đặt xong đang chờ Worker xử lý trong tầng Bronze (< 1 giây)
         cur.execute(
@@ -306,56 +356,28 @@ def track_landing_order(
         if not matched_phone and not matched_token:
             raise not_found_err
 
-        v_items = payload.get("validated_items") or []
-        raw_items_out: list[dict[str, Any]] = []
-        for it in v_items:
-            meta = get_product_by_sku(it.get("sku", ""))
-            raw_items_out.append(
-                {
-                    "sku": it.get("sku", ""),
-                    "product_name": it.get("product_name") or it.get("name") or "",
-                    "quantity": int(it.get("quantity") or 1),
-                    "price": float(it.get("price") or it.get("unit_price") or 0),
-                    "size": meta["size"] if meta else "",
-                    "image_url": meta.get("image_url", "") if meta else "",
-                }
-            )
-        subtotal = float(
-            payload.get("subtotal_amount")
-            or sum(float(i["price"]) * int(i["quantity"]) for i in raw_items_out)
+        return _build_track_order_payload(
+            order_code=raw_row["source_order_id"],
+            source_order_id=raw_row["source_order_id"],
+            source_channel="landing_page",
+            order_status="received",
+            warehouse_status="pending_pick",
+            warehouse_code=settings.WAREHOUSE_CODE,
+            tracking_code=None,
+            vietship_order_id=None,
+            customer_name=str(payload.get("full_name") or ""),
+            phone=raw_phone,
+            address=payload.get("address"),
+            city=payload.get("city"),
+            raw_items=list(payload.get("validated_items") or []),
+            subtotal_raw=payload.get("subtotal_amount"),
+            discount_raw=payload.get("discount_amount"),
+            total_raw=payload.get("validated_total_amount"),
+            promotion_code=payload.get("promotion_code"),
+            note=payload.get("note"),
+            created_at=raw_row.get("ingested_at"),
+            updated_at=raw_row.get("ingested_at"),
         )
-        discount = float(payload.get("discount_amount") or 0.0)
-        total = float(payload.get("validated_total_amount") or max(0.0, subtotal - discount))
-        share_token = compute_order_track_token(raw_row["source_order_id"], raw_phone)
-
-        return {
-            "success": True,
-            "order": {
-                "order_code": raw_row["source_order_id"],
-                "source_order_id": raw_row["source_order_id"],
-                "source_channel": "landing_page",
-                "status": "received",
-                "warehouse_status": "pending_pick",
-                "warehouse_code": "WH-HN-01",
-                "tracking_code": None,
-                "vietship_order_id": None,
-                "customer_name": payload.get("full_name") or "",
-                "phone_masked": mask_phone(raw_phone),
-                "address_masked": _mask_address(payload.get("address"), payload.get("city")),
-                "shipping_city": payload.get("city"),
-                "subtotal_amount": subtotal,
-                "discount_amount": discount,
-                "promotion_code": payload.get("promotion_code"),
-                "total_amount": total,
-                "note": payload.get("note"),
-                "created_at": raw_row["ingested_at"].isoformat() if raw_row.get("ingested_at") else None,
-                "updated_at": raw_row["ingested_at"].isoformat() if raw_row.get("ingested_at") else None,
-                "items": raw_items_out,
-                "timeline": _build_6step_timeline("received", "pending_pick"),
-                "track_token": share_token,
-                "track_url": f"/?track={raw_row['source_order_id']}&token={share_token}",
-            },
-        }
 
 
 @router.post(

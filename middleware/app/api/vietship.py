@@ -8,7 +8,7 @@ from app.core.security import make_webhook_signature_verifier, mask_phones_in_te
 from app.schemas.vietship import VietShipStatusCallbackPayload, VietShipStatusWebhookResponse
 from app.services.bronze_service import save_to_bronze
 
-router = APIRouter(prefix="/vietship", tags=["VietShip Status Callback"])
+router = APIRouter(prefix="/vietship", tags=["6. VietShip Callback"])
 verify_vietship_signature = make_webhook_signature_verifier("VIETSHIP_WEBHOOK_SECRET", "VietShip")
 
 

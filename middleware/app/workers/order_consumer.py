@@ -170,23 +170,36 @@ def start_worker():
     _start_notify_consumer_thread(stop_event)
     start_batch_scheduler_thread(stop_event)
 
-    conn = get_rabbitmq_connection()
-    ch = conn.channel()
-    ch.basic_qos(prefetch_count=1)
-    ch.basic_consume(
-        queue=settings.QUEUE_NAME,
-        on_message_callback=process_order_message,
-        auto_ack=False
-    )
-
     print("[*] Worker dang lang nghe don hang moi... (Bam Ctrl + C de thoat)\n")
     try:
-        ch.start_consuming()
+        while not stop_event.is_set():
+            conn = None
+            ch = None
+            try:
+                conn = get_rabbitmq_connection()
+                ch = conn.channel()
+                ch.basic_qos(prefetch_count=1)
+                ch.basic_consume(
+                    queue=settings.QUEUE_NAME,
+                    on_message_callback=process_order_message,
+                    auto_ack=False,
+                )
+                ch.start_consuming()
+            except KeyboardInterrupt:
+                raise
+            except Exception as exc:
+                if not stop_event.is_set():
+                    print(f"[!] [INBOUND WORKER] Mat ket noi RabbitMQ ({exc}), tu ket noi lai sau 3s...")
+                    stop_event.wait(3)
+            finally:
+                if conn and not conn.is_closed:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
     except KeyboardInterrupt:
         print("\n[!] Nhan lenh dung Worker tu nguoi dung. Dang dong ket noi...")
         stop_event.set()
-        ch.stop_consuming()
-        conn.close()
         print("[+] Worker da dung an toan!")
 
 

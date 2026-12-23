@@ -11,7 +11,7 @@ from app.core.security import mask_phones_in_text, verify_facebook_signature
 from app.services.bronze_service import save_to_bronze
 from app.schemas.facebook import FacebookWebhookPayload, FacebookWebhookResponse
 
-router = APIRouter(prefix="/facebook", tags=["Facebook Messenger Webhook"])
+router = APIRouter(prefix="/facebook", tags=["2. Facebook Messenger"])
 
 
 @router.get(

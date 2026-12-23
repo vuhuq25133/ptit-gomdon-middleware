@@ -1,4 +1,4 @@
-"""Gộp đặc tả OpenAPI của FastAPI Middleware (:8000) và Web Hub BFF (:4000) theo bố cục 11 nhóm chuẩn."""
+"""Gộp đặc tả OpenAPI của FastAPI Middleware (:8000) và Web Hub BFF (:4000) -> 11 nhóm."""
 
 import json
 import urllib.error
@@ -10,16 +10,6 @@ from fastapi.openapi.utils import get_openapi
 
 from app.core.config import settings
 
-# Ánh xạ tên tag gốc của 6 cổng Inbound sang bộ đánh số 1..6 nhất quán
-INBOUND_TAG_RENAME = {
-    "Landing Page Ingestion": "1. Landing Page",
-    "Facebook Messenger Webhook": "2. Facebook Messenger",
-    "Zalo Webhook (zca-js / Zalo OA)": "3. Zalo",
-    "Shopee Open API": "4. Shopee",
-    "TikTok Shop Partner API": "5. TikTok Shop",
-    "VietShip Status Callback": "6. VietShip Callback",
-}
-
 # Thứ tự hiển thị cố định từ Thu thập 5 kênh -> VietShip -> Web Hub BFF -> Nội bộ -> Hệ thống
 OPENAPI_TAGS: List[Dict[str, str]] = [
     {"name": "1. Landing Page", "description": "Cổng đặt hàng trực tiếp & tồn kho live 290 SKU (Middleware :8000)"},
@@ -28,9 +18,9 @@ OPENAPI_TAGS: List[Dict[str, str]] = [
     {"name": "4. Shopee", "description": "Webhook đơn hàng Shopee Open API ký HMAC X-Webhook-Signature (:8000)"},
     {"name": "5. TikTok Shop", "description": "Webhook đơn hàng TikTok Shop Partner API ký HMAC X-Webhook-Signature (:8000)"},
     {"name": "6. VietShip Callback", "description": "Luồng ngược ⑦ nhận trạng thái đóng gói/giao/hoàn từ VietShip (:8000)"},
-    {"name": "7. Web Hub - Xác thực (Auth)", "description": "Đăng nhập JWT Cookie HttpOnly & kiểm tra vai trò admin/staff (Web BFF :4000)"},
+    {"name": "7. Web Hub - Xác thực (Auth)", "description": "Đăng nhập JWT Cookie HttpOnly & kiểm tra vai trò admin/warehouse/staff (Web BFF :4000)"},
     {"name": "8. Web Hub - Hộp thư Chat 2 chiều", "description": "Danh sách hội thoại & gửi/nhận tin nhắn Facebook/Zalo (Web BFF :4000)"},
-    {"name": "9. Web Hub - Đơn hàng, Phân trang & KPI", "description": "Tìm kiếm substring (ngày-giờ/mã/SĐT/SKU), sắp xếp, phân trang, chốt/hủy, gom đợt & Gold KPI (Web BFF :4000)"},
+    {"name": "9. Web Hub - Đơn hàng, Phân trang & KPI", "description": "Đơn hàng, Kho & Đóng gói, Khuyến mãi, tìm kiếm/phân trang, gom đợt & Gold KPI định kỳ (Web BFF :4000)"},
     {"name": "10. Nội bộ & Quản trị (Admin / Internal)", "description": "Điều phối Gom đợt, Hỏa tốc, Redis Draft Context & Replay DLQ (yêu cầu admin hoặc X-Internal-API-Key)"},
     {"name": "11. Hệ thống (Health)", "description": "Kiểm tra tình trạng kết nối của Middleware (:8000) và Web Hub BFF (:4000)"},
 ]
@@ -69,15 +59,6 @@ def _fetch_bff_openapi(timeout: float = 1.2) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _normalize_inbound_tags(paths: Dict[str, Any]) -> None:
-    for path_item in paths.values():
-        if not isinstance(path_item, dict):
-            continue
-        for method_obj in path_item.values():
-            if isinstance(method_obj, dict) and isinstance(method_obj.get("tags"), list):
-                method_obj["tags"] = [INBOUND_TAG_RENAME.get(t, t) for t in method_obj["tags"]]
-
-
 def _order_component_schemas(components: Dict[str, Any]) -> None:
     raw_schemas = components.get("schemas") or {}
     if not raw_schemas:
@@ -107,7 +88,6 @@ def build_unified_openapi(app: FastAPI) -> Dict[str, Any]:
         routes=app.routes,
     )
     paths = schema.setdefault("paths", {})
-    _normalize_inbound_tags(paths)
 
     bff_spec = _fetch_bff_openapi()
     if bff_spec and isinstance(bff_spec.get("paths"), dict):

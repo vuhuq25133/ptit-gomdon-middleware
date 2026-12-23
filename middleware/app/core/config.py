@@ -39,6 +39,7 @@ class Settings:
 
     # Bảo mật nội bộ & chữ ký Webhook HMAC-SHA256
     INTERNAL_API_KEY: str = os.getenv("INTERNAL_API_KEY", "")
+    ORDER_TRACK_SECRET: str = os.getenv("ORDER_TRACK_SECRET", "")
     FB_APP_SECRET: str = os.getenv("FB_APP_SECRET", "")
     SHOPEE_WEBHOOK_SECRET: str = os.getenv("SHOPEE_WEBHOOK_SECRET", "")
     TIKTOK_WEBHOOK_SECRET: str = os.getenv("TIKTOK_WEBHOOK_SECRET", "")
@@ -88,6 +89,14 @@ class Settings:
     # Tích hợp đặc tả OpenAPI từ Web Hub BFF (:4000) vào chung 1 trang Swagger UI (:8000/docs)
     BFF_OPENAPI_URL: str = os.getenv("BFF_OPENAPI_URL", "http://127.0.0.1:4000/api/openapi.json")
     BFF_PUBLIC_URL: str = os.getenv("BFF_PUBLIC_URL", "http://localhost:4000")
+
+    # Thông tin kho xuất hàng mặc định (đọc từ .env)
+    WAREHOUSE_CODE: str = os.getenv("WAREHOUSE_CODE", "WH-HN-01").strip() or "WH-HN-01"
+    WAREHOUSE_NAME: str = os.getenv("WAREHOUSE_NAME", "Kho Trung tâm Hà Nội (WH-HN-01)").strip()
+    WAREHOUSE_ADDRESS: str = os.getenv(
+        "WAREHOUSE_ADDRESS", "Tầng 1, Cụm Kho Vận Cầu Giấy, Quận Cầu Giấy, Hà Nội"
+    ).strip()
+    WAREHOUSE_PHONE: str = os.getenv("WAREHOUSE_PHONE", "024 3888 2026").strip()
 
     # Cấu hình Gom đợt Cut-off (áp dụng cho 3 kênh tự chủ: Storefront batch + Facebook + Zalo; 2 sàn giữ đơn lẻ)
     BATCH_CHANNELS: tuple[str, ...] = tuple(
