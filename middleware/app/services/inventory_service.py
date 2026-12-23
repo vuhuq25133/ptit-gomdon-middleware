@@ -27,7 +27,7 @@ def _aggregate_requested(items: List[Dict[str, Any]]) -> Dict[str, int]:
 
 
 def get_db_inventory_map() -> Dict[str, Dict[str, Any]]:
-    """Đọc bảng inventory_items (tồn gốc & đơn giá thực 290 SKU) từ PostgreSQL (fallback rỗng nếu DB chưa sẵn sàng)."""
+    """Đọc bảng inventory_items (tổng nhập & đơn giá thực 290 SKU) từ PostgreSQL (fallback rỗng nếu DB chưa sẵn sàng)."""
     inv_map: Dict[str, Dict[str, Any]] = {}
     try:
         with get_db() as cur:

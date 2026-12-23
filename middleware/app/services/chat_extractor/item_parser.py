@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.catalog import (
@@ -67,12 +68,67 @@ def _extract_quantity_from_clause(clause_lower: str, default_qty: Optional[int] 
     return default_qty
 
 
+def _strip_vn_accents(text: str) -> str:
+    """Bỏ dấu tiếng Việt (giữ đúng chiều dài chuỗi NFC) để khớp từ khóa không dấu trong catalog."""
+    nfc = unicodedata.normalize("NFC", text)
+    if nfc.isascii():
+        return nfc
+    out: List[str] = []
+    for ch in nfc:
+        if ch == "đ":
+            out.append("d")
+        elif ch == "Đ":
+            out.append("D")
+        elif ord(ch) < 128:
+            out.append(ch)
+        else:
+            decomp = unicodedata.normalize("NFD", ch)
+            base_ch = "".join(c for c in decomp if unicodedata.category(c) != "Mn")
+            out.append(base_ch or ch)
+    return "".join(out)
+
+
+def _find_keyword_span(kw_folded: str, text_folded: str) -> Optional[Tuple[int, int]]:
+    """Khớp từ khóa theo ranh giới chữ/số không dùng regex (nhanh và tránh 'giao 97' khớp 'ao 97')."""
+    if not kw_folded:
+        return None
+    kw_len = len(kw_folded)
+    text_len = len(text_folded)
+    start = text_folded.find(kw_folded)
+    while start != -1:
+        end = start + kw_len
+        left_ok = start == 0 or not text_folded[start - 1].isalnum()
+        right_ok = end == text_len or not text_folded[end].isalnum()
+        if left_ok and right_ok:
+            return start, end
+        start = text_folded.find(kw_folded, start + 1)
+    return None
+
+
+def _build_folded_product_keywords() -> List[Tuple[Dict[str, Any], str]]:
+    """Tiền xử lý toàn bộ từ khóa sản phẩm không dấu và sắp xếp giảm dần theo độ dài."""
+    pairs: List[Tuple[Dict[str, Any], str]] = []
+    for base in BASE_PRODUCTS:
+        all_kws = [base["name"].lower().replace('"', "")] + [k.lower() for k in base.get("keywords", [])]
+        seen: set[str] = set()
+        for kw in all_kws:
+            kw_folded = _strip_vn_accents(kw)
+            if kw_folded and kw_folded not in seen:
+                seen.add(kw_folded)
+                pairs.append((base, kw_folded))
+    pairs.sort(key=lambda item: len(item[1]), reverse=True)
+    return pairs
+
+
+_FOLDED_PRODUCT_KEYWORDS: List[Tuple[Dict[str, Any], str]] = _build_folded_product_keywords()
+
+
 def _has_product_mention(text_lower: str) -> bool:
     if re.search(r"\bAW-[A-Z0-9]+-[A-Z0-9]+\b", text_lower.upper()):
         return True
-    for base in BASE_PRODUCTS:
-        kws = [base["name"].lower().replace('"', "")] + [k.lower() for k in base.get("keywords", [])]
-        if any(kw in text_lower for kw in kws):
+    text_folded = _strip_vn_accents(text_lower)
+    for _, kw_folded in _FOLDED_PRODUCT_KEYWORDS:
+        if _find_keyword_span(kw_folded, text_folded) is not None:
             return True
     for _, kw_list in CATEGORY_KEYWORDS_MAP:
         if any(re.search(r"\b" + re.escape(k) + r"\b", text_lower) for k in kw_list):
@@ -131,14 +187,10 @@ def _match_product_base(clause: str, clause_lower: str) -> Tuple[Optional[str], 
         if _find_base_by_code(raw_code):
             return raw_code, None, False, raw_code.lower()
 
-    best_base, best_kw = None, ""
-    for base in BASE_PRODUCTS:
-        all_kws = [base["name"].lower().replace('"', "")] + [k.lower() for k in base.get("keywords", [])]
-        for kw in all_kws:
-            if kw in clause_lower and len(kw) > len(best_kw):
-                best_base, best_kw = base, kw
-    if best_base:
-        return best_base["code"], None, False, best_kw
+    clause_folded = _strip_vn_accents(clause_lower)
+    for base, kw_folded in _FOLDED_PRODUCT_KEYWORDS:
+        if _find_keyword_span(kw_folded, clause_folded) is not None:
+            return str(base["code"]), None, False, kw_folded
 
     for cat_key, kw_list in CATEGORY_KEYWORDS_MAP:
         if any(re.search(r"\b" + re.escape(k) + r"\b", clause_lower) for k in kw_list):
@@ -147,6 +199,18 @@ def _match_product_base(clause: str, clause_lower: str) -> Tuple[Optional[str], 
     if re.search(r"\b(?:áo|ao)\b", clause_lower):
         return DEFAULT_MODEL_BY_CATEGORY["shirt"], None, True, None
     return None, None, False, None
+
+
+def _mask_matched_keyword(text_lower: str, matched_kw: Optional[str]) -> str:
+    """Che đoạn tên mẫu sản phẩm đã khớp (kể cả khi khớp không dấu) trước khi tách số lượng."""
+    if not matched_kw:
+        return text_lower
+    nfc_lower = unicodedata.normalize("NFC", text_lower)
+    folded = _strip_vn_accents(nfc_lower)
+    span = _find_keyword_span(_strip_vn_accents(matched_kw), folded)
+    if span is not None:
+        return nfc_lower[: span[0]] + " sản_phẩm " + nfc_lower[span[1] :]
+    return nfc_lower.replace(matched_kw, " sản_phẩm ")
 
 
 def _extract_single_clause_item(clause: str, require_explicit_size: bool = False) -> Optional[Dict[str, Any]]:
@@ -167,8 +231,8 @@ def _extract_single_clause_item(clause: str, require_explicit_size: bool = False
     if not base_code:
         return None
 
-    # Loại tên mẫu sản phẩm (VD: "wow 97 jersey", "walker 8 hockey") trước khi tách số lượng để tránh nhầm số hiệu mẫu thành SL
-    qty_scope = product_lower.replace(matched_kw, " sản_phẩm ") if matched_kw else product_lower
+    # Loại tên mẫu sản phẩm (VD: "wow 97 jersey", "walker 8 hockey", "áo 97") trước khi tách số lượng để tránh nhầm số hiệu mẫu thành SL
+    qty_scope = _mask_matched_keyword(product_lower, matched_kw)
     raw_qty = _extract_quantity_from_clause(qty_scope, default_qty=None)
     qty = raw_qty if raw_qty is not None else 1
     qty_explicit = raw_qty is not None

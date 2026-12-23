@@ -41,9 +41,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Hệ thống Gom Đơn Đa Nền Tảng - Unified API Docs",
-    description="Tài liệu API hợp nhất gồm Tầng Middleware Thu thập & Điều phối (:8000) và Tầng Web Hub BFF (:4000).",
-    version="2.0.0",
+    title="Hệ thống Gom Đơn Đa Nền Tảng - Tài liệu API",
+    description="Tài liệu API chung của Tầng Middleware Thu thập & Điều phối (:8000) và Tầng Web Hub BFF (:4000).",
+    version="2.1.0",
     lifespan=lifespan,
     swagger_ui_parameters={
         "withCredentials": True,

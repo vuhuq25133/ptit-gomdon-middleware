@@ -76,7 +76,7 @@ def fetch_facebook_user_profile(psid: str) -> Dict[str, Optional[str]]:
                     "psid": psid,
                 }
 
-        # Cách 2: Fallback chuẩn Meta Graph v20 — lấy tên thật từ danh sách participants của hội thoại
+        # Cách 2: Fallback chuẩn Meta Graph v20 - lấy tên thật từ danh sách participants của hội thoại
         conv_name = _lookup_name_from_conversations(psid, token)
         if conv_name:
             return {

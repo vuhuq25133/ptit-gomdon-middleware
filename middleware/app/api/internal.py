@@ -82,7 +82,7 @@ def internal_express_push_order(order_code: str):
     include_in_schema=False,
 )
 def internal_push_order_to_vietship(order_code: str):
-    """Alias tương thích cũ — trỏ về cùng cửa đẩy Hỏa tốc an toàn."""
+    """Alias tương thích cũ - trỏ về cùng cửa đẩy Hỏa tốc an toàn."""
     return express_push_order(order_code)
 
 

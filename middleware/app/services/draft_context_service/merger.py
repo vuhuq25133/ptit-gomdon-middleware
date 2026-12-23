@@ -49,7 +49,7 @@ def merge_delta_into_context(
         ctx["inquired_items"] = inquired[-3:]
         return attach_meta(ctx), new_conflicts
 
-    # Luật 4: SĐT & Địa chỉ — rỗng thì điền, đã có mà khác thì đẩy vào conflicts
+    # Luật 4: SĐT & Địa chỉ - rỗng thì điền, đã có mà khác thì đẩy vào conflicts
     inc_phone = delta.get("phone")
     if inc_phone:
         if not ctx.get("phone"):

@@ -78,9 +78,9 @@ def _format_conflict_note(conflicts: list) -> str:
     parts = []
     for c in conflicts:
         if c["field"] == "phone":
-            parts.append(f"Khách nhắn SĐT mới: {c['incoming']} — vui lòng xác nhận lại với khách trước khi chốt đơn.")
+            parts.append(f"Khách nhắn SĐT mới: {c['incoming']} - vui lòng xác nhận lại với khách trước khi chốt đơn.")
         elif c["field"] == "address":
-            parts.append(f"Khách nhắn địa chỉ mới: {c['incoming']} — vui lòng xác nhận lại với khách trước khi chốt đơn.")
+            parts.append(f"Khách nhắn địa chỉ mới: {c['incoming']} - vui lòng xác nhận lại với khách trước khi chốt đơn.")
     return " | ".join(parts)
 
 

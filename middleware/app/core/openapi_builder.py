@@ -12,21 +12,21 @@ from app.core.config import settings
 
 # Thứ tự hiển thị cố định từ Thu thập 5 kênh -> VietShip -> Web Hub BFF -> Nội bộ -> Hệ thống
 OPENAPI_TAGS: List[Dict[str, str]] = [
-    {"name": "1. Landing Page", "description": "Cổng đặt hàng trực tiếp & tồn kho live 290 SKU (Middleware :8000)"},
+    {"name": "1. Landing Page", "description": "Cổng bán hàng Web Storefront, tồn kho live 290 SKU, khuyến mãi & tra cứu đơn (Middleware :8000)"},
     {"name": "2. Facebook Messenger", "description": "Webhook Meta nhận tin nhắn khách hàng ký HMAC X-Hub-Signature-256 (:8000)"},
     {"name": "3. Zalo", "description": "Webhook nhận tin nhắn Zalo thời gian thực ký HMAC X-Webhook-Signature (:8000)"},
     {"name": "4. Shopee", "description": "Webhook đơn hàng Shopee Open API ký HMAC X-Webhook-Signature (:8000)"},
     {"name": "5. TikTok Shop", "description": "Webhook đơn hàng TikTok Shop Partner API ký HMAC X-Webhook-Signature (:8000)"},
-    {"name": "6. VietShip Callback", "description": "Luồng ngược ⑦ nhận trạng thái đóng gói/giao/hoàn từ VietShip (:8000)"},
+    {"name": "6. VietShip Callback", "description": "Luồng ngược nhận trạng thái đóng gói/giao/hoàn từ VietShip (:8000)"},
     {"name": "7. Web Hub - Xác thực (Auth)", "description": "Đăng nhập JWT Cookie HttpOnly & kiểm tra vai trò admin/warehouse/staff (Web BFF :4000)"},
     {"name": "8. Web Hub - Hộp thư Chat 2 chiều", "description": "Danh sách hội thoại & gửi/nhận tin nhắn Facebook/Zalo (Web BFF :4000)"},
-    {"name": "9. Web Hub - Đơn hàng, Phân trang & KPI", "description": "Đơn hàng, Kho & Đóng gói, Khuyến mãi, tìm kiếm/phân trang, gom đợt & Gold KPI định kỳ (Web BFF :4000)"},
+    {"name": "9. Web Hub - Đơn hàng, Kho, Khuyến mãi & Thống kê", "description": "Đơn hàng, Kho & Đóng gói 5 kênh, Khuyến mãi/Voucher, tìm kiếm/phân trang, gom đợt & Thống kê định kỳ (Web BFF :4000)"},
     {"name": "10. Nội bộ & Quản trị (Admin / Internal)", "description": "Điều phối Gom đợt, Hỏa tốc, Redis Draft Context & Replay DLQ (yêu cầu admin hoặc X-Internal-API-Key)"},
     {"name": "11. Hệ thống (Health)", "description": "Kiểm tra tình trạng kết nối của Middleware (:8000) và Web Hub BFF (:4000)"},
 ]
 
 SCHEMA_GROUPS = [
-    ("[1. Landing Page]", ("LandingPageOrderIn", "CheckoutItemIn", "InboundResponse")),
+    ("[1. Landing Page]", ("LandingPageOrderIn", "CheckoutItemIn", "PricingPreviewIn", "InboundResponse")),
     ("[2. Facebook]", (
         "FacebookWebhookPayload", "FacebookEntry", "FacebookMessagingEvent",
         "FacebookSender", "FacebookRecipient", "FacebookMessageContent", "FacebookWebhookResponse",
@@ -39,7 +39,12 @@ SCHEMA_GROUPS = [
         "TikTokReadyOrder", "TikTokRecipientAddress", "TikTokLineItem", "TikTokPayment", "TikTokWebhookResponse",
     )),
     ("[6. VietShip Callback]", ("VietShipStatusCallbackPayload", "VietShipStatusWebhookResponse")),
-    ("[7. Web Hub BFF]", ("BffLoginPayload", "BffSendMessagePayload", "BffUpdateOrderPayload")),
+    ("[7. Web Hub BFF]", (
+        "BffLoginPayload", "BffSendMessagePayload", "BffUpdateOrderPayload",
+        "BffPreviewPricingPayload", "BffApplyConflictPayload",
+        "BffStockImportPayload", "BffFulfillmentStatusPayload",
+        "BffCreatePromotionPayload", "BffUpdatePromotionPayload",
+    )),
     ("[8. Internal]", ("BatchDispatchPayload", "ResolveConflictPayload")),
     ("[9. System]", ("HTTPValidationError", "ValidationError")),
 ]
@@ -77,7 +82,7 @@ def _order_component_schemas(components: Dict[str, Any]) -> None:
 
 
 def build_unified_openapi(app: FastAPI) -> Dict[str, Any]:
-    """Tạo OpenAPI schema hợp nhất: Middleware (:8000) + tự động gộp Web Hub BFF (:4000) theo 11 nhóm chuẩn."""
+    """Tạo OpenAPI schema chung: Middleware (:8000) + tự động gộp Web Hub BFF (:4000) theo 11 nhóm chuẩn."""
     if app.openapi_schema and app.openapi_schema.get("x-bff-merged"):
         return app.openapi_schema
 
