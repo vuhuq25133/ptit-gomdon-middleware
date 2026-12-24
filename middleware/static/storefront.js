@@ -985,7 +985,7 @@
       rad.addEventListener("change", () => {
         $("lblModeBatch").classList.toggle("active", rad.value === "batch" && rad.checked);
         $("lblModeInstant").classList.toggle("active", rad.value === "instant" && rad.checked);
-        $("coShippingLabel").textContent = rad.value === "batch" ? "Gom đợt Cut-off (11:30 / 16:30 / 21:00)" : "Hỏa tốc (Đẩy VietShip ngay)";
+        $("coShippingLabel").textContent = rad.value === "batch" ? "Giao hàng tiêu chuẩn" : "Hỏa tốc";
       });
     });
 

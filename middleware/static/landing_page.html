@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="vi">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AW | STORE - Cửa hàng Chính hãng & Tra cứu Đơn hàng</title>
   <link rel="stylesheet" href="/static/storefront.css">
 </head>
+
 <body>
   <!-- Header -->
   <header class="aw-header" id="awHeader">
@@ -19,7 +21,8 @@
       </nav>
 
       <button type="button" class="aw-brand" id="btnBrandHome" title="Về trang chủ AW Store">
-        <svg viewBox="0 0 64 40" width="38" height="24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+        <svg viewBox="0 0 64 40" width="38" height="24" fill="none" stroke="currentColor" stroke-width="3.2"
+          stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
           <path d="M8 34 L21 6 L34 34 M13 24 L29 24" />
           <path d="M27 6 L36 34 L43 15 L50 34 L58 6" />
         </svg>
@@ -54,7 +57,9 @@
     <!-- Thanh tìm kiếm -->
     <div class="search-drawer hidden" id="searchDrawer">
       <div class="search-drawer-inner">
-        <input type="text" id="globalSearchInput" placeholder="Tìm theo tên áo, dòng sản phẩm hoặc mã SKU (VD: Hoodie, Jersey, Faded Play)..." autocomplete="off">
+        <input type="text" id="globalSearchInput"
+          placeholder="Tìm theo tên áo, dòng sản phẩm hoặc mã SKU (VD: Hoodie, Jersey, Faded Play)..."
+          autocomplete="off">
         <button type="button" class="btn-clear-search" id="btnClearSearch">Xóa</button>
       </div>
     </div>
@@ -62,7 +67,8 @@
 
   <!-- Thanh thông báo khuyến mãi -->
   <div class="promo-ticker" id="promoTicker">
-    <span>Mua từ 2 sản phẩm giảm <strong>10%</strong> · Mua từ 4 sản phẩm giảm <strong>18%</strong> · Mã ưu đãi: <strong>AW50</strong>, <strong>XMAS15</strong></span>
+    <span>Mua từ 2 sản phẩm giảm <strong>10%</strong> · Mua từ 4 sản phẩm giảm <strong>18%</strong> · Mã ưu đãi:
+      <strong>AW50</strong>, <strong>XMAS15</strong></span>
   </div>
 
   <div class="toast-container" id="toastContainer"></div>
@@ -143,7 +149,8 @@
         </div>
 
         <div class="detail-info">
-          <p class="detail-shipping-hint">Giao hàng toàn quốc qua VietShip · Hỗ trợ giao tiêu chuẩn hoặc giao Hỏa tốc</p>
+          <p class="detail-shipping-hint">Giao hàng toàn quốc qua VietShip · Hỗ trợ giao tiêu chuẩn hoặc giao Hỏa tốc
+          </p>
           <p class="detail-brand-tag">AW | STORE</p>
           <h1 id="detailTitle" class="detail-title">Tên sản phẩm</h1>
           <div class="detail-price-row">
@@ -249,17 +256,17 @@
             <div class="field-row-2">
               <div class="field-group">
                 <label for="coFullName">Họ và tên người nhận *</label>
-                <input type="text" id="coFullName" placeholder="Ví dụ: Vũ Mạnh Hùng" required>
+                <input type="text" id="coFullName" placeholder="Nhập họ và tên" required>
               </div>
               <div class="field-group">
                 <label for="coPhone">Số điện thoại nhận hàng *</label>
-                <input type="tel" id="coPhone" placeholder="Ví dụ: 0933951366 hoặc +84 933 951 366" required>
+                <input type="tel" id="coPhone" placeholder="Nhập SĐT nhận hàng" required>
               </div>
             </div>
 
             <div class="field-group">
               <label for="coAddress">Địa chỉ giao hàng chi tiết (Số nhà, đường, phường/xã) *</label>
-              <input type="text" id="coAddress" placeholder="Ví dụ: HH2A Chung cư Linh Đàm, phường Hoàng Liệt, quận Hoàng Mai" required>
+              <input type="text" id="coAddress" placeholder="Nhập địa chỉ nhận hàng" required>
             </div>
 
             <div class="field-row-2">
@@ -269,7 +276,7 @@
               </div>
               <div class="field-group">
                 <label for="coNote">Ghi chú đơn hàng (Tùy chọn)</label>
-                <input type="text" id="coNote" placeholder="Ví dụ: Gọi trước khi giao, gửi ở quầy lễ tân...">
+                <input type="text" id="coNote" placeholder="Ví dụ: Gọi trước khi giao, ...">
               </div>
             </div>
 
@@ -370,7 +377,8 @@
       <div class="track-top-header">
         <button type="button" class="track-back-btn" id="btnTrackBack">&larr; Quay lại cửa hàng AW Store</button>
         <div class="track-logo">
-          <svg viewBox="0 0 64 40" width="38" height="24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="square">
+          <svg viewBox="0 0 64 40" width="38" height="24" fill="none" stroke="currentColor" stroke-width="3.2"
+            stroke-linecap="square">
             <path d="M8 34 L21 6 L34 34 M13 24 L29 24" />
             <path d="M27 6 L36 34 L43 15 L50 34 L58 6" />
           </svg>
@@ -380,7 +388,8 @@
       <div class="track-layout">
         <aside class="track-sidebar">
           <h2>Tra cứu đơn hàng</h2>
-          <p class="track-hint">Nhập đồng thời <strong>Mã đơn / Mã vận đơn</strong> và <strong>Số điện thoại</strong>, hoặc mở trực tiếp đường dẫn theo dõi đơn hàng.</p>
+          <p class="track-hint">Nhập đồng thời <strong>Mã đơn / Mã vận đơn</strong> và <strong>Số điện thoại</strong>,
+            hoặc mở trực tiếp đường dẫn theo dõi đơn hàng.</p>
 
           <form id="trackLookupForm" class="track-form">
             <div class="track-field">
@@ -404,13 +413,15 @@
         <div class="track-main" id="trackDetailArea">
           <div class="track-placeholder" id="trackPlaceholder">
             <h3>Chưa chọn đơn hàng nào</h3>
-            <p>Nhập Mã đơn hàng và Số điện thoại ở khung bên trái, hoặc chọn một đơn bạn vừa đặt để theo dõi tiến độ giao hàng.</p>
+            <p>Nhập Mã đơn hàng và Số điện thoại ở khung bên trái, hoặc chọn một đơn bạn vừa đặt để theo dõi tiến độ
+              giao hàng.</p>
           </div>
 
           <div class="track-detail-content hidden" id="trackDetailContent">
             <div class="track-order-head">
               <div>
-                <span class="track-success-banner hidden" id="trackJustPlacedBanner">Đặt hàng thành công! Đơn hàng đã được tiếp nhận vào hệ thống xử lý.</span>
+                <span class="track-success-banner hidden" id="trackJustPlacedBanner">Đặt hàng thành công! Đơn hàng đã
+                  được tiếp nhận vào hệ thống xử lý.</span>
                 <h1 id="tdOrderCode">Đơn hàng #LP_000000</h1>
                 <p id="tdOrderMeta" class="td-meta">Đặt lúc --</p>
               </div>
@@ -436,9 +447,11 @@
               <div id="tdItemsList" class="td-items-list"></div>
               <div class="td-totals">
                 <div class="td-tot-row"><span>Tạm tính</span><span id="tdSubtotal">0 đ</span></div>
-                <div class="td-tot-row hidden" id="tdDiscountRow"><span id="tdPromoLabel">Giảm giá</span><span id="tdDiscount">-0 đ</span></div>
+                <div class="td-tot-row hidden" id="tdDiscountRow"><span id="tdPromoLabel">Giảm giá</span><span
+                    id="tdDiscount">-0 đ</span></div>
                 <div class="td-tot-row grand"><span>Tổng cộng</span><strong id="tdTotal">0 đ</strong></div>
-                <div class="td-savings hidden" id="tdSavingsRow">&#x1F3F7; TỔNG TIẾT KIỆM <strong id="tdSavingsVal">0 đ</strong></div>
+                <div class="td-savings hidden" id="tdSavingsRow">&#x1F3F7; TỔNG TIẾT KIỆM <strong id="tdSavingsVal">0
+                    đ</strong></div>
               </div>
             </div>
 
@@ -489,4 +502,5 @@
 
   <script src="/static/storefront.js"></script>
 </body>
+
 </html>
